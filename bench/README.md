@@ -13,6 +13,50 @@ reducer that writes `bench/RESULTS.md`.
 adamap itself never calls a model. The runner starts the CLIs the manifest names, refuses to start
 when a provider API key is set, and never moves to API access. It runs without hrn.
 
+## Offline selection baseline
+
+How often does the ranked map itself show the evidence a task needs? Reproduce the
+[seven development cases](fixtures/pack/tasks.json) and their [frozen results](fixtures/pack/baseline.md)
+from the repository root with the module dependencies cached.
+
+```bash
+go test -count=1 -v ./bench/internal/selection
+```
+
+This test runs the same `rank.Words`, `Rank`, `Fit` and `Text` as `adamap map --for`.
+It prints each map and checks the table byte for byte. It builds a synthetic index in memory
+from the declarations and cross-file references of [an invented module](fixtures/pack/jobs).
+The module has its own `go.mod` because its cancellation test intentionally fails. No indexer,
+agent, network or approval is needed for replay. The five-condition experiment in #6 is separate.
+
+The inputs are the ordinary prompt, estimated token budget and indexed snapshot. SHA-256
+pins the prompt file and the permitted source files. The [evaluator](internal/selection/oracle_test.go)
+holds the answers separately. The table counts a path, then the symbol ID at that path, then
+the requested evidence, once per target. A signature needs the path and complete rendered
+signature. These results assume the synthetic index's Go signature format. A source excerpt
+must contain the requested one-based lines with their original bytes. An answer must identify
+the indexed revision. If the live source has changed, only an explicit stale response with
+no code can pass. A dash means the right response contains no code.
+
+1. Cancellation needs the failing assertion, the cancellation implementation and at least the
+   quota release signature. The release-note helper is unrelated and must stay out.
+2. The argument question needs only the quota method signature.
+3. Both `Release` signatures must be presented as alternatives with explicit ambiguity.
+4. The absent billing worker needs an explicit no match with no code.
+5. At 13 estimated tokens the signature fits. The response should give its location and
+   explain that the body exceeded the budget. This can pass with zero full body coverage.
+6. Moving the cancellation method after indexing needs an explicit stale result with no code.
+7. Explaining the active job path needs the whole cancellation method. The scorer also tests
+   an excerpt that stops before the relevant branch.
+
+The current map lists all eight target symbols across the five cases with targets. It shows
+four of eight evidence spans and meets one task's full expectations (the argument question).
+`listed` means the map printed entries without an explicit decision. For example, listing both
+definitions gives full signature coverage but leaves ambiguity unresolved. Budgets and usage
+are UTF-8 bytes divided by four, rounded up. This tiny set measures neither agent correctness,
+file reads nor model token savings. Keep real evaluation projects or issue families separate
+from development examples before tuning.
+
 ## The workflow
 
 ```bash

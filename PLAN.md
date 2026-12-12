@@ -17,6 +17,8 @@ updates this file in that pull request. Tracking issue: #7.
 - [x] 5. mcp: serve the queries to agents (#5)
   Done: PR #33, 2026-10-13.
 - [ ] 6. bench: measure against no tool, LSP, Serena and CodeGraph (#6)
+- [x] Separate offline baseline for ranked map selection (#102)
+  Done: PR #103, 2026-12-12.
 
 Later, each as its own issue when its turn comes: scip-typescript; re-indexing on commit (a git
 hook or `adamap watch`); hrn passing the server to every backend (an issue in the harness
@@ -321,3 +323,6 @@ repository); a fail-closed push guard (#8).
   login stays the subscription's. The user's `CLAUDE.md`, rules files and auto-memory still load
   (stated in the README). `--bare` was ruled out because it accepts only an API key, and
   `--safe-mode` because it also turns off the condition's MCP server and plugin.
+- 2026-12-12 (#102): `bench/internal/selection` replays the ranked map in tests with a
+  synthetic in-memory index. The invented module has a nested `go.mod` to isolate its failing
+  cancellation test. This offline baseline neither runs nor changes the #6 experiment.

@@ -1,0 +1,9 @@
+[
+  {"task":"A cancelled job still counts against its quota. The failing test reports one active job after cancellation.","tokens":80},
+  {"task":"Which argument does the quota release method accept?","tokens":32},
+  {"task":"Explain Release","tokens":64},
+  {"task":"Find the billing reconciliation worker.","tokens":48},
+  {"task":"Explain the quota release behavior.","tokens":13},
+  {"task":"What happens when a job is cancelled?","tokens":48},
+  {"task":"What happens when cancelling an active job?","tokens":36}
+]
