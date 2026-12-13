@@ -21,6 +21,8 @@ updates this file in that pull request. Tracking issue: #7.
   Done: PR #103, 2026-12-12.
 - [x] Select bounded Go declarations from supplied source in memory (#104)
   Done: PR #105, 2026-12-13.
+- [x] Expose the offline selector as a bounded host command (#106)
+  Done: PR #107, 2026-12-13.
 
 Later, each as its own issue when its turn comes: scip-typescript; re-indexing on commit (a git
 hook or `adamap watch`); hrn passing the server to every backend (an issue in the harness
@@ -332,3 +334,6 @@ repository); a fail-closed push guard (#8).
   from explicit inputs. The caller supplies the index and its expected source digest.
   The offline replay scores the rendered bytes with the same evaluator as #102. No
   command, index format or worktree access changed.
+- 2026-12-13 (#106): [adamap pack](docs/pack.md) accepts one versioned JSON request
+  on stdin. The trusted caller supplies the authorized snapshot, index and both expected
+  digests. Source and index identities are checked in memory. No MCP or store change.
