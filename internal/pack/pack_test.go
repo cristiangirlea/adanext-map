@@ -30,6 +30,16 @@ func TestQualifiedPackage(t *testing.T) {
 	if got := pack.Select(nil, revision(src), src, pack.Request{Task: "Open", Tokens: 100, Bytes: 400}); got.Status != "partial" || got.Rendered != "" || got.Reason != "index unavailable" {
 		t.Errorf("missing index: %+v", got)
 	}
+	// The package name can differ from its import path's final segment.
+	pkg := model.Symbol{ID: "scip-go gomod example.com/m v1 `example.com/m/one`/", Kind: "Package", DisplayName: "calls"}
+	src["one/calls.go"] = ""
+	if got := run(src, "calls.Open", pkg, a, b); got.Status != "partial" || got.Rendered != "" {
+		t.Errorf("missing source for calls: %+v", got)
+	}
+	src["two/calls.go"] = "package calls\nfunc Open() {}"
+	if got := run(src, "calls.Open", pkg, a, b); got.Status != "ambiguous" || got.Reason == "" || got.Rendered != "two/calls.go:2\nOpen()" {
+		t.Errorf("false unique target: %+v", got)
+	}
 }
 
 func TestDiagnosticReferences(t *testing.T) {

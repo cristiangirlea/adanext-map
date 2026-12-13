@@ -50,7 +50,11 @@ type candidate struct {
 
 func candidates(idx *model.Index, src map[string]string, words []string) []*candidate {
 	defs := map[string]*model.Location{}
+	packages := map[string]string{}
 	for _, s := range idx.Symbols {
+		if s.Kind == "Package" {
+			packages[s.ID] = s.DisplayName
+		}
 		if s.Definition != nil {
 			defs[s.ID] = s.Definition
 		}
@@ -97,7 +101,8 @@ func candidates(idx *model.Index, src map[string]string, words []string) []*cand
 			}
 			c := &candidate{id: s.ID, path: f.Path, name: name, recv: recv, pkg: file.pkg, score: s.Score, file: file}
 			if c.pkg == "" && j > 0 && desc[j] == '/' {
-				c.pkg = strings.Trim(desc[strings.LastIndexAny(desc[:j], " /")+1:j], "`")
+				base := strings.Trim(desc[strings.LastIndexAny(desc[:j], " /")+1:j], "`")
+				c.pkg = cmp.Or(packages[desc[:j+1]], base)
 			}
 			if def := defs[s.ID]; def != nil {
 				c.fn = file.declaration(c, def.Range)
