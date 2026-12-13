@@ -31,14 +31,21 @@ func revision(src map[string]string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
+type declarationKey struct{ recv, name string }
+type reference struct {
+	name string
+	fn   *ast.FuncDecl
+}
+
 type sourceFile struct {
 	text      string
 	pkg       string
 	digest    [sha256.Size]byte
 	positions *token.FileSet
 	tree      *ast.File
-	idents    map[string][]*ast.Ident
-	funcs     []*ast.FuncDecl
+	unique    map[string]model.Range
+	refs      map[model.Range]reference
+	funcs     map[declarationKey]*ast.FuncDecl
 }
 
 func parse(p, text string) *sourceFile {
@@ -49,9 +56,15 @@ func parse(p, text string) *sourceFile {
 	}
 	if err == nil {
 		f.tree = tree
+		f.funcs = make(map[declarationKey]*ast.FuncDecl)
 		for _, decl := range tree.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
-				f.funcs = append(f.funcs, fn)
+				key := declarationKey{receiver(fn), fn.Name.Name}
+				if _, dup := f.funcs[key]; dup {
+					f.funcs[key] = nil
+				} else {
+					f.funcs[key] = fn
+				}
 			}
 		}
 	}
@@ -95,42 +108,46 @@ func receiver(fn *ast.FuncDecl) string {
 // Go method descriptors end in Receiver#Name(). A missing name range
 // needs a unique declaration including the receiver, never a name alone.
 func (f *sourceFile) declaration(c *candidate, r model.Range) *ast.FuncDecl {
-	var found *ast.FuncDecl
-	for _, fn := range f.funcs {
-		if fn.Name.Name != c.name || receiver(fn) != c.recv {
-			continue
-		}
-		if found != nil || r != (model.Range{}) && f.nameRange(fn.Name) != r {
-			return nil
-		}
-		found = fn
+	fn := f.funcs[declarationKey{c.recv, c.name}]
+	if fn != nil && r != (model.Range{}) && f.nameRange(fn.Name) != r {
+		return nil
 	}
-	return found
+	return fn
 }
 
 // A document-level reference alone cannot identify its enclosing function.
 // Without a range require a unique identifier in the entire file.
-func (c *candidate) references(name string, r model.Range) bool {
-	if c.fn.Body == nil {
-		return false
-	}
-	f := c.file
-	if f.idents == nil {
-		f.idents = make(map[string][]*ast.Ident)
-		ast.Inspect(f.tree, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok {
-				f.idents[id.Name] = append(f.idents[id.Name], id)
+func (f *sourceFile) enclosing(name string, r model.Range) *ast.FuncDecl {
+	if f.refs == nil {
+		f.refs = make(map[model.Range]reference)
+		f.unique = make(map[string]model.Range)
+		ast.PreorderStack(f.tree, nil, func(n ast.Node, stack []ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			pos := f.nameRange(id)
+			if _, dup := f.unique[id.Name]; dup {
+				f.unique[id.Name] = model.Range{}
+			} else {
+				f.unique[id.Name] = pos
+			}
+			// A top-level function is an immediate child of ast.File.
+			if len(stack) > 1 {
+				if fn, ok := stack[1].(*ast.FuncDecl); ok && fn.Body != nil && id.Pos() > fn.Body.Pos() {
+					f.refs[pos] = reference{id.Name, fn}
+				}
 			}
 			return true
 		})
 	}
-	ids := f.idents[name]
-	for _, id := range ids {
-		if r == (model.Range{}) && len(ids) == 1 || f.nameRange(id) == r {
-			return id.Pos() > c.fn.Body.Pos() && id.End() < c.fn.Body.End()
-		}
+	if r == (model.Range{}) {
+		r = f.unique[name]
 	}
-	return false
+	if ref := f.refs[r]; ref.name == name {
+		return ref.fn
+	}
+	return nil
 }
 
 func (c *candidate) excerpt(body bool) Item {

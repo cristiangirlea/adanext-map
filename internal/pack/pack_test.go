@@ -304,3 +304,30 @@ func TestReferencingTestDiscovery(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkReferencingTests(b *testing.B) {
+	for _, n := range []int{100, 500, 1000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			start := symbol("a.go", "p/", "Start")
+			idx := &model.Index{Symbols: []model.Symbol{start}, Documents: []model.Document{{Path: "a.go"}, {Path: "a_test.go"}}}
+			var data strings.Builder
+			data.WriteString("package p\n")
+			for i := 1; i <= n; i++ {
+				name := fmt.Sprintf("Test%d", i)
+				head := "func " + name + "(t *testing.T) { "
+				data.WriteString(head + "Start() }\n")
+				idx.Symbols = append(idx.Symbols, symbol("a_test.go", "p/", name))
+				ref := model.Occurrence{Symbol: start.ID, Roles: model.RoleReference, Range: model.Range{StartLine: i, StartCol: len(head), EndLine: i, EndCol: len(head) + 5}}
+				idx.Documents[1].Occurrences = append(idx.Documents[1].Occurrences, ref, ref)
+			}
+			src := files{"a.go": "package p\nfunc Start() {}", "a_test.go": data.String()}
+			rev := revision(src)
+			for b.Loop() {
+				got := pack.Select(idx, rev, src, pack.Request{Task: "failing test for Start", Tokens: 20, Bytes: 80})
+				if got.Status != "partial" || got.Reason != "test unavailable" {
+					b.Fatal("picked a test from many")
+				}
+			}
+		})
+	}
+}

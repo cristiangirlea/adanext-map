@@ -178,38 +178,42 @@ func (c *candidate) isTest() bool {
 // related follows direct references only. Inbound evidence is limited
 // to tests of the target. Dependencies are shown as signatures.
 func related(idx *model.Index, all []*candidate, target *candidate) (tests, deps []*candidate) {
-	type edge struct{ path, id string }
-	refs := make(map[edge][]model.Range)
-	for _, d := range idx.Documents {
-		if d.Path != target.path && !strings.HasSuffix(d.Path, "_test.go") {
-			continue
-		}
-		for _, o := range d.Occurrences {
-			if o.Roles.Has(model.RoleReference) && (d.Path == target.path || o.Symbol == target.id) {
-				e := edge{d.Path, o.Symbol}
-				refs[e] = append(refs[e], o.Range)
-			}
-		}
-	}
+	testFiles := make(map[string]*sourceFile)
+	byID := make(map[string]*candidate)
 	for _, c := range all {
 		if c == target || c.fn == nil {
 			continue
 		}
-		test := c.isTest()
-		from, to := target, c
-		if test {
-			from, to = c, target
+		if c.isTest() {
+			testFiles[c.path] = c.file
+		} else {
+			byID[c.id] = c
 		}
-		for _, r := range refs[edge{from.path, to.id}] {
-			if !from.references(to.name, r) {
+	}
+	incoming := make(map[*ast.FuncDecl]bool)
+	outgoing := make(map[*candidate]bool)
+	for _, d := range idx.Documents {
+		file := testFiles[d.Path]
+		if d.Path != target.path && file == nil {
+			continue
+		}
+		for _, o := range d.Occurrences {
+			if !o.Roles.Has(model.RoleReference) {
 				continue
 			}
-			if test {
-				tests = append(tests, c)
-			} else {
-				deps = append(deps, c)
+			if file != nil && o.Symbol == target.id {
+				incoming[file.enclosing(target.name, o.Range)] = true
 			}
-			break
+			if c := byID[o.Symbol]; d.Path == target.path && c != nil && target.file.enclosing(c.name, o.Range) == target.fn {
+				outgoing[c] = true
+			}
+		}
+	}
+	for _, c := range all {
+		if c.fn != nil && incoming[c.fn] && c.isTest() {
+			tests = append(tests, c)
+		} else if outgoing[c] {
+			deps = append(deps, c)
 		}
 	}
 	return tests, deps
