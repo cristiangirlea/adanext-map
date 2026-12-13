@@ -50,9 +50,11 @@ func TestPackProcess(t *testing.T) {
 	cmd.Env = append(os.Environ(), "ADAMAP_TEST_PACK_PROCESS=yes")
 	cmd.Dir = t.TempDir()
 	cmd.Stdin = strings.NewReader(requestJSON(t, sampleRequest(sampleIndex)))
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("process %v: %s", err, out)
+	var diag bytes.Buffer
+	cmd.Stderr = &diag
+	out, err := cmd.Output()
+	if err != nil || diag.Len() != 0 {
+		t.Fatalf("process %v: %s", err, diag.String())
 	}
 	const rendered = "p.go:2\nfunc Read() string { return \"café\" }"
 	want := map[string]any{
@@ -138,7 +140,7 @@ func TestPackStatus(t *testing.T) {
 func refusePack(t *testing.T, input string) {
 	t.Helper()
 	var out, diag bytes.Buffer
-	if code := runPack(nil, strings.NewReader(input), &out, &diag); code == 0 || out.Len() != 0 || diag.Len() == 0 || diag.Len() > 100 || strings.Contains(diag.String(), "private-data") {
+	if code := runPack(nil, strings.NewReader(input), &out, &diag); code != 2 || out.Len() != 0 || diag.Len() == 0 || diag.Len() > 100 || strings.Contains(diag.String(), "private-data") {
 		t.Fatalf("unsafe failure: %d, stdout length %d, stderr %.100q", code, out.Len(), diag.String())
 	}
 }
@@ -198,7 +200,11 @@ func TestPackStreamFailures(t *testing.T) {
 		t.Errorf("write %d %s", code, diag.String())
 	}
 	idx := strings.Replace(sampleIndex, "p/Read().", strings.Repeat("x", 1<<20)+"/Read().", 1)
-	refusePack(t, requestJSON(t, sampleRequest(idx)))
+	diag.Reset()
+	var out bytes.Buffer
+	if code := runPack(nil, strings.NewReader(requestJSON(t, sampleRequest(idx))), &out, &diag); code != 1 || out.Len() != 0 || diag.String() != "adamap pack: response too large\n" {
+		t.Errorf("oversized reply: %d %d %s", code, out.Len(), diag.String())
+	}
 }
 
 func TestPackUnicode(t *testing.T) {
@@ -244,7 +250,7 @@ func TestPackRequestBounds(t *testing.T) {
 }
 
 func TestPackInvalidOccurrence(t *testing.T) {
-	for _, o := range []string{`{"symbol":"p/Read().","roles":0}`, `{"symbol":"p/Read().","roles":64}`, `{"symbol":"p/Read().","roles":3}`, `{"symbol":"","roles":1}`, `{"symbol":"p/Read().","roles":2,"range":{"end_col":-1}}`} {
+	for _, o := range []string{`{"symbol":"p/Read().","roles":0}`, `{"symbol":"p/Read().","roles":64}`, `{"symbol":"p/Read().","roles":65}`, `{"symbol":"p/Read().","roles":66}`, `{"symbol":"p/Read().","roles":3}`, `{"symbol":"","roles":1}`, `{"symbol":"p/Read().","roles":2,"range":{"end_col":-1}}`} {
 		idx := strings.Replace(sampleIndex, `"documents":[{`, `"documents":[{"occurrences":[`+o+`],`, 1)
 		refusePack(t, requestJSON(t, sampleRequest(idx)))
 	}
@@ -275,6 +281,55 @@ func TestPackRelationships(t *testing.T) {
 		idx := strings.Replace(sampleIndex, `"id":`, `"relationships":[{"symbol":"external","`+kind+`":true}],"id":`, 1)
 		if got := runPackJSON(t, sampleRequest(idx)); got["status"] != "complete" {
 			t.Errorf("%s: %v", kind, got)
+		}
+	}
+}
+
+func TestPackIDScopesAndRoles(t *testing.T) {
+	for _, idx := range []string{
+		strings.Replace(sampleIndex, `"symbols":[`, `"symbols":[{"id":"p/Read()."},`, 1),
+		strings.Replace(sampleIndex, `"documents":[{`, `"documents":[{"locals":[{"id":"local 1"},{"id":"local 1"}],`, 1),
+	} {
+		refusePack(t, requestJSON(t, sampleRequest(idx)))
+	}
+	for _, r := range []int{1, 2} {
+		idx := strings.Replace(sampleIndex, `"documents":[{`, fmt.Sprintf(`"documents":[{"path":"q.go","locals":[{"id":"local 1"}]},{"locals":[{"id":"local 1"}],"occurrences":[{"symbol":"p/Read().","roles":%d}],`, r), 1)
+		if got := runPackJSON(t, sampleRequest(idx)); got["status"] != "complete" {
+			t.Errorf("valid role %d: %v", r, got)
+		}
+	}
+}
+
+func TestPackReturnsReferencesWithExactSpans(t *testing.T) {
+	idx := `{"documents":[
+ {"path":"job.go","occurrences":[{"symbol":"p/Send().","roles":2}]},
+ {"path":"d.go"},
+ {"path":"t_test.go","occurrences":[{"symbol":"p/Start().","roles":2}]}],
+ "symbols":[{"id":"p/Start().","definition":{"path":"job.go"}},
+ {"id":"p/Send().","definition":{"path":"d.go"}},
+ {"id":"p/TestA().","definition":{"path":"t_test.go"}}]}`
+	files := map[string]string{
+		"d.go":      "package p\nfunc Send() {}",
+		"job.go":    "package p\nfunc Start() { Send() }",
+		"t_test.go": "package p\nfunc TestA(t *testing.T) { Start() }",
+	}
+	data := sampleRequest(idx)
+	data["revision"] = packSHA("d.go\x00" + files["d.go"] + "\x00job.go\x00" + files["job.go"] + "\x00t_test.go\x00" + files["t_test.go"] + "\x00")
+	data["sources"] = files
+	data["task"] = "test Start"
+	got := runPackJSON(t, data)
+	items := got["items"].([]any)
+	if got["status"] != "complete" || len(items) != 3 {
+		t.Fatalf("references: %v", got)
+	}
+	for i, path := range []string{"job.go", "t_test.go", "d.go"} {
+		item := items[i].(map[string]any)
+		text := []string{"func Start() { Send() }", "func TestA(t *testing.T) { Start() }", "Send()"}[i]
+		reason := []string{"target", "referencing test", "direct reference"}[i]
+		pos := func(k string) int { return int(item[k].(float64)) }
+		if item["path"] != path || item["reason"] != reason || item["body"] != (i < 2) || item["source_digest"] != packSHA(files[path]) ||
+			files[path][pos("from"):pos("to")] != text || got["rendered"].(string)[pos("start"):pos("end")] != text || pos("first") != 2 || pos("last") != 2 {
+			t.Errorf("wrong span %d: %v", i, item)
 		}
 	}
 }
