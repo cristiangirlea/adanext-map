@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/cristiangirlea/adanext-map/internal/model"
 	"github.com/cristiangirlea/adanext-map/internal/rank"
@@ -152,6 +153,28 @@ func (c *candidate) relevance(words []string) int {
 	return best
 }
 
+// Match Go test discovery syntactically, allowing import aliases for testing.
+func (c *candidate) isTest() bool {
+	suffix, ok := strings.CutPrefix(c.name, "Test")
+	next, _ := utf8.DecodeRuneInString(suffix)
+	fn := c.fn
+	if !strings.HasSuffix(c.path, "_test.go") || !ok || unicode.IsLower(next) ||
+		fn.Recv != nil || fn.Type.TypeParams != nil || fn.Type.Results.NumFields() != 0 || fn.Type.Params.NumFields() != 1 {
+		return false
+	}
+	ptr, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	switch t := ptr.X.(type) {
+	case *ast.Ident:
+		return t.Name == "T"
+	case *ast.SelectorExpr:
+		return t.Sel.Name == "T"
+	}
+	return false
+}
+
 // related follows direct references only. Inbound evidence is limited
 // to tests of the target. Dependencies are shown as signatures.
 func related(idx *model.Index, all []*candidate, target *candidate) (tests, deps []*candidate) {
@@ -172,7 +195,7 @@ func related(idx *model.Index, all []*candidate, target *candidate) (tests, deps
 		if c == target || c.fn == nil {
 			continue
 		}
-		test := strings.HasSuffix(c.path, "_test.go") && strings.HasPrefix(c.name, "Test")
+		test := c.isTest()
 		from, to := target, c
 		if test {
 			from, to = c, target

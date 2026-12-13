@@ -36,14 +36,14 @@ func TestDiagnosticReferences(t *testing.T) {
 	src := files{
 		"job.go":      "package p\nfunc Start() { Send() }\nfunc Other() { Ignore() }",
 		"dep.go":      "package p\nfunc Send() { Start(); Ignore() }\nfunc Ignore() {}",
-		"job_test.go": "package p\nfunc TestA() { Start() }\nfunc TestB() { Start() }",
+		"job_test.go": "package p\nfunc TestA(t *testing.T) { Start() }\nfunc TestB(t *testing.T) { Start() }",
 	}
 	start, send, ignore := symbol("job.go", "p/", "Start"), symbol("dep.go", "p/", "Send"), symbol("dep.go", "p/", "Ignore")
 	ref := func(s model.Symbol) model.Occurrence {
 		return model.Occurrence{Symbol: s.ID, Roles: model.RoleReference}
 	}
 	testRef := ref(start)
-	testRef.Range = model.Range{StartLine: 2, StartCol: 15, EndLine: 2, EndCol: 20}
+	testRef.Range = model.Range{StartLine: 2, StartCol: 27, EndLine: 2, EndCol: 32}
 	idx := &model.Index{
 		Symbols: []model.Symbol{start, send, ignore, symbol("job_test.go", "p/", "TestA"), symbol("job_test.go", "p/", "TestB")},
 		Documents: []model.Document{
@@ -53,12 +53,21 @@ func TestDiagnosticReferences(t *testing.T) {
 		},
 	}
 	const target = "job.go:2\nfunc Start() { Send() }"
-	const test = target + "\njob_test.go:3\nfunc TestB() { Start() }"
+	const test = target + "\njob_test.go:3\nfunc TestB(t *testing.T) { Start() }"
 	const full = test + "\ndep.go:2\nSend()"
 	request := pack.Request{Task: "failing test for Start", Bytes: len(full), Tokens: 100}
 	selectNow := func() pack.Result { return pack.Select(idx, revision(src), src, request) }
 	if got := selectNow(); got.Status != "complete" || got.Rendered != full || len(got.Items) != 3 || got.Items[2].Body || !got.Items[1].Body {
 		t.Fatalf("wrong test, duplicate, or unrelated reference: %+v", got)
+	}
+	for i, x := range selectNow().Items {
+		path := []string{"job.go", "job_test.go", "dep.go"}[i]
+		line := []int{2, 3, 2}[i]
+		want := []string{"func Start() { Send() }", "func TestB(t *testing.T) { Start() }", "Send()"}[i]
+		if x.Path != path || x.First != line || x.Last != line || x.SourceDigest != sha256.Sum256([]byte(src[path])) ||
+			src[path][x.From:x.To] != want || full[x.Start:x.End] != want {
+			t.Errorf("item %d: %+v", i, x)
+		}
 	}
 	request.Bytes = len(test) - 1
 	if got := selectNow(); got.Status != "partial" || got.Rendered != target || got.Reason != "test exceeds budget" {
@@ -70,14 +79,14 @@ func TestDiagnosticReferences(t *testing.T) {
 		t.Errorf("unexpected expansion: %+v", got)
 	}
 	request.Task = "failing test for Start"
-	for _, r := range []model.Range{{}, {StartLine: 2, StartCol: 16, EndLine: 2, EndCol: 21}} {
+	for _, r := range []model.Range{{}, {StartLine: 2, StartCol: 28, EndLine: 2, EndCol: 33}} {
 		idx.Documents[2].Occurrences[0].Range = r
 		if got := selectNow(); got.Status != "partial" || got.Rendered != target || got.Reason != "test unavailable" {
 			t.Errorf("unverified test: %+v", got)
 		}
 	}
 	idx.Documents[2].Occurrences[0].Range = model.Range{}
-	src["job_test.go"] = "package p\nvar f=Start\nfunc TestA() { Start:=1; println(0) }"
+	src["job_test.go"] = "package p\nvar f=Start\nfunc TestA(t *testing.T) { Start:=1; println(0) }"
 	if got := selectNow(); got.Status != "partial" || got.Rendered != target {
 		t.Errorf("assigned a package-level reference to a test: %+v", got)
 	}
@@ -268,5 +277,30 @@ func TestRepeatedDefinition(t *testing.T) {
 	idx.Documents = append(idx.Documents, model.Document{Path: "b.go", Occurrences: []model.Occurrence{occ}})
 	if got := pack.Select(idx, revision(src), src, req); got.Status != "partial" || got.Rendered != "" || got.Reason == "" {
 		t.Errorf("conflicting definitions: %+v", got)
+	}
+}
+
+func TestReferencingTestDiscovery(t *testing.T) {
+	start := symbol("a.go", "p/", "Start")
+	ref := model.Occurrence{Symbol: start.ID, Roles: model.RoleReference}
+	for _, tc := range []struct{ name, prefix, decl string }{
+		{"TestingHelper", "p/", "func TestingHelper(t *testing.T) { Start() }"},
+		{"TestMethod", "p/A#", "func (a A) TestMethod(t *testing.T) { Start() }"},
+		{"TestMain", "p/", "func TestMain(m *testing.M) { Start() }"},
+		{"TestHelper", "p/", "func TestHelper() { Start() }"},
+		{"TestReturn", "p/", "func TestReturn(t *testing.T) int { Start(); return 0 }"},
+	} {
+		src := files{"a.go": "package p\nfunc Start() {}", "helper_test.go": "package p\n" + tc.decl}
+		idx := &model.Index{Symbols: []model.Symbol{start, symbol("helper_test.go", tc.prefix, tc.name)}, Documents: []model.Document{{Path: "a.go"}, {Path: "helper_test.go", Occurrences: []model.Occurrence{ref}}}}
+		req := pack.Request{Task: "failing test for Start", Tokens: 100, Bytes: 400}
+		if got := pack.Select(idx, revision(src), src, req); got.Status != "partial" || got.Reason != "test unavailable" {
+			t.Errorf("false test %s: %s", tc.name, got.Rendered)
+		}
+		src["a_test.go"] = "package p\nfunc TestStart(t *testing.T) { Start() }"
+		idx.Documents = append(idx.Documents, model.Document{Path: "a_test.go", Occurrences: []model.Occurrence{ref}})
+		idx.Symbols = append(idx.Symbols, symbol("a_test.go", "p/", "TestStart"))
+		if got := pack.Select(idx, revision(src), src, req); got.Status != "complete" || len(got.Items) != 2 || got.Items[1].Path != "a_test.go" {
+			t.Errorf("missed real test alongside %s: %s", tc.name, got.Rendered)
+		}
 	}
 }
