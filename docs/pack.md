@@ -85,7 +85,8 @@ The revision uses the [offline fixture](../bench/internal/selection/fixture_test
 convention. In sorted path order, hash each path, a NUL byte, the exact file bytes and a
 NUL byte together in one SHA-256 stream. Use lowercase hexadecimal. All files count,
 including those the result omits. A changed snapshot, unsafe or noncanonical path,
-invalid UTF-8 or embedded NUL yields `stale` with no source.
+or embedded NUL yields `stale` with no source. Malformed wire Unicode is rejected
+before selection with exit 2.
 
 ## What qualifies
 
