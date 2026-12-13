@@ -261,3 +261,20 @@ func TestPackUnsafeSource(t *testing.T) {
 		}
 	}
 }
+
+func TestPackRelationships(t *testing.T) {
+	for _, rel := range []string{`{"reference":true}`, `{"symbol":"","reference":true}`, `{"symbol":"external"}`} {
+		for _, idx := range []string{
+			strings.Replace(sampleIndex, `"id":`, `"relationships":[`+rel+`],"id":`, 1),
+			strings.Replace(sampleIndex, `"documents":[{`, `"documents":[{"locals":[{"id":"local 1","relationships":[`+rel+`]}],`, 1),
+		} {
+			refusePack(t, requestJSON(t, sampleRequest(idx)))
+		}
+	}
+	for _, kind := range []string{"reference", "implementation", "type_definition"} {
+		idx := strings.Replace(sampleIndex, `"id":`, `"relationships":[{"symbol":"external","`+kind+`":true}],"id":`, 1)
+		if got := runPackJSON(t, sampleRequest(idx)); got["status"] != "complete" {
+			t.Errorf("%s: %v", kind, got)
+		}
+	}
+}

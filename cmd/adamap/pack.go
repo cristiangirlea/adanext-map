@@ -156,6 +156,11 @@ func validPackIndex(idx *model.Index) bool {
 				return false
 			}
 			ids[s.ID] = true
+			for _, rel := range s.Relationships {
+				if rel.Symbol == "" || !(rel.Implementation || rel.Reference || rel.TypeDefinition) {
+					return false
+				}
+			}
 			if def := s.Definition; def != nil && (!paths[def.Path] || !validRange(def.Range)) {
 				return false
 			}
