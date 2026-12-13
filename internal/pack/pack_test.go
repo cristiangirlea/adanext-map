@@ -253,3 +253,20 @@ func TestEscapedMethod(t *testing.T) {
 		}
 	}
 }
+
+func TestRepeatedDefinition(t *testing.T) {
+	src := files{"a.go": "package p\nfunc init() {}"}
+	s := symbol("a.go", "p/", "init")
+	s.Definition.Range = model.Range{StartLine: 1, StartCol: 5, EndLine: 1, EndCol: 9}
+	occ := model.Occurrence{Symbol: s.ID, Roles: model.RoleDefinition, Range: s.Definition.Range}
+	idx := &model.Index{Symbols: []model.Symbol{s}, Documents: []model.Document{{Path: "a.go", Occurrences: []model.Occurrence{occ, occ}}}}
+	req := pack.Request{Task: "init", Tokens: 100, Bytes: 400}
+	if got := pack.Select(idx, revision(src), src, req); got.Status != "complete" || got.Rendered != "a.go:2\nfunc init() {}" {
+		t.Errorf("duplicate occurrence: %+v", got)
+	}
+	src["b.go"] = "package p\nfunc init() { println(2) }"
+	idx.Documents = append(idx.Documents, model.Document{Path: "b.go", Occurrences: []model.Occurrence{occ}})
+	if got := pack.Select(idx, revision(src), src, req); got.Status != "partial" || got.Rendered != "" || got.Reason == "" {
+		t.Errorf("conflicting definitions: %+v", got)
+	}
+}

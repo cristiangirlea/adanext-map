@@ -48,10 +48,20 @@ type candidate struct {
 }
 
 func candidates(idx *model.Index, src map[string]string, words []string) []*candidate {
-	ranges := map[string]model.Range{}
+	defs := map[string]*model.Location{}
 	for _, s := range idx.Symbols {
 		if s.Definition != nil {
-			ranges[s.ID] = s.Definition.Range
+			defs[s.ID] = s.Definition
+		}
+	}
+	// The store keeps the first location. A shared ID (notably init)
+	// needs the other definition occurrences checked before citing it.
+	for _, d := range idx.Documents {
+		for _, o := range d.Occurrences {
+			if first := defs[o.Symbol]; first != nil && o.Roles.Has(model.RoleDefinition) &&
+				(first.Path != d.Path || first.Range != o.Range) {
+				defs[o.Symbol] = nil
+			}
 		}
 	}
 	var out []*candidate
@@ -88,7 +98,9 @@ func candidates(idx *model.Index, src map[string]string, words []string) []*cand
 			if c.pkg == "" && j > 0 && desc[j] == '/' {
 				c.pkg = strings.Trim(desc[strings.LastIndexAny(desc[:j], " /")+1:j], "`")
 			}
-			c.fn = file.declaration(c, ranges[s.ID])
+			if def := defs[s.ID]; def != nil {
+				c.fn = file.declaration(c, def.Range)
+			}
 			if c.fn != nil {
 				// Two distinct symbol IDs cannot both own the same declaration.
 				if other := claimed[c.fn]; other != nil {
