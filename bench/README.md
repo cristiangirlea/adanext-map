@@ -57,6 +57,14 @@ are UTF-8 bytes divided by four, rounded up. This tiny set measures neither agen
 file reads nor model token savings. Keep real evaluation projects or issue families separate
 from development examples before tuning.
 
+The [in-memory Go selector](../docs/pack.md) replays the same inputs in `TestPack`.
+The command above checks both tables. Its [separate results](fixtures/pack/pack.md)
+meet all seven expectations with seven of eight evidence spans. The missing body in
+case 5 would put the result over budget. The labelled signature fits, and the selector
+reports why the body is missing. In case 1 the two complete declarations, dependency
+signature and labels take 319 bytes of the 320 allowed. These are development results
+on the one synthetic module.
+
 ## The workflow
 
 ```bash

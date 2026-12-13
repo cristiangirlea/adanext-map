@@ -19,6 +19,8 @@ updates this file in that pull request. Tracking issue: #7.
 - [ ] 6. bench: measure against no tool, LSP, Serena and CodeGraph (#6)
 - [x] Separate offline baseline for ranked map selection (#102)
   Done: PR #103, 2026-12-12.
+- [x] Select bounded Go declarations from supplied source in memory (#104)
+  Done: PR #105, 2026-12-13.
 
 Later, each as its own issue when its turn comes: scip-typescript; re-indexing on commit (a git
 hook or `adamap watch`); hrn passing the server to every backend (an issue in the harness
@@ -326,3 +328,7 @@ repository); a fail-closed push guard (#8).
 - 2026-12-12 (#102): `bench/internal/selection` replays the ranked map in tests with a
   synthetic in-memory index. The invented module has a nested `go.mod` to isolate its failing
   cancellation test. This offline baseline neither runs nor changes the #6 experiment.
+- 2026-12-13 (#104): [internal/pack](docs/pack.md) selects Go functions and methods
+  from explicit inputs. The caller supplies the index and its expected source digest.
+  The offline replay scores the rendered bytes with the same evaluator as #102. No
+  command, index format or worktree access changed.
