@@ -44,9 +44,11 @@ type sourceFile struct {
 func parse(p, text string) *sourceFile {
 	f := &sourceFile{text: text, positions: token.NewFileSet(), digest: sha256.Sum256([]byte(text))}
 	tree, err := parser.ParseFile(f.positions, p, text, parser.SkipObjectResolution)
+	if tree != nil && tree.Name != nil {
+		f.pkg = tree.Name.Name
+	}
 	if err == nil {
 		f.tree = tree
-		f.pkg = tree.Name.Name
 		for _, decl := range tree.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok {
 				f.funcs = append(f.funcs, fn)

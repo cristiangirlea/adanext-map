@@ -75,6 +75,9 @@ func candidates(idx *model.Index, src map[string]string, words []string) []*cand
 			if !method {
 				name, recv = recv, ""
 			}
+			// SCIP quotes names outside its ASCII identifier alphabet.
+			// Neither backticks nor escapes occur inside a Go identifier.
+			name, recv = strings.Trim(name, "`"), strings.Trim(recv, "`")
 			if name != s.Name || method && s.Kind == "Function" || !method && s.Kind == "Method" {
 				continue
 			}
@@ -82,6 +85,9 @@ func candidates(idx *model.Index, src map[string]string, words []string) []*cand
 				file = parse(f.Path, src[f.Path])
 			}
 			c := &candidate{id: s.ID, path: f.Path, name: name, recv: recv, pkg: file.pkg, score: s.Score, file: file}
+			if c.pkg == "" && j > 0 && desc[j] == '/' {
+				c.pkg = strings.Trim(desc[strings.LastIndexAny(desc[:j], " /")+1:j], "`")
+			}
 			c.fn = file.declaration(c, ranges[s.ID])
 			if c.fn != nil {
 				// Two distinct symbol IDs cannot both own the same declaration.

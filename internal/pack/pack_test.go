@@ -150,6 +150,11 @@ func TestExactBytes(t *testing.T) {
 	const path = "é.go"
 	src := files{path: "package p\r\n//line other.go:42\r\n/*é*/ " + body + "\r\nfunc Other() {}\r\n"}
 	s := symbol(path, "p/", "Écrire")
+	s.ID = "scip-go gomod example.com/m v1 `example.com/m/p`/`Écrire`()."
+	const expected = "68b7067034b880de56baf428ae28ecc7030719e49736d7884e41141bf6584927"
+	if revision(src) != expected {
+		t.Fatal("unexpected Unicode fixture digest")
+	}
 	s.Definition.Range = model.Range{StartLine: 2, StartCol: 12, EndLine: 2, EndCol: 19}
 	idx := &model.Index{Documents: []model.Document{{Path: path}}, Symbols: []model.Symbol{s}}
 	label := path + ":3\n"
@@ -162,6 +167,8 @@ func TestExactBytes(t *testing.T) {
 		{len(full) - 1, 100, short, "partial"},
 		{math.MaxInt, (len(full)+3)/4 - 1, short, "partial"},
 		{len(short), math.MaxInt, short, "partial"},
+		{100, 8, short, "partial"},
+		{100, 7, "", "budget exhausted"},
 		{len(short) - 1, 100, "", "budget exhausted"},
 		{0, 20, "", "budget exhausted"},
 		{100, -1, "", "budget exhausted"},
@@ -219,13 +226,30 @@ func TestStaleAndUnsafeInput(t *testing.T) {
 		t.Errorf("edit elsewhere: %+v", got)
 	}
 	for _, bad := range []string{"../a.go", "a\n.go", "a\\b.go", "./a.go", "a\x00.go", "a\xff.go"} {
-		if got := run(files{bad: src["a.go"]}, "Open", symbol(bad, "p/", "Open")); got.Rendered != "" || len(got.Items) != 0 {
+		if got := run(files{bad: src["a.go"]}, "Open", symbol(bad, "p/", "Open")); got.Status != "stale" || got.Rendered != "" || len(got.Items) != 0 {
 			t.Errorf("unsafe path: %q", bad)
 		}
 	}
 	for _, bad := range []string{"\xff", "\x00"} {
-		if got := run(files{"a.go": src["a.go"] + bad}, "Open", idx.Symbols...); got.Rendered != "" || len(got.Items) != 0 {
+		if got := run(files{"a.go": src["a.go"] + bad}, "Open", idx.Symbols...); got.Status != "stale" || got.Rendered != "" || len(got.Items) != 0 {
 			t.Errorf("invalid bytes: %q", bad)
+		}
+	}
+}
+
+func TestEscapedMethod(t *testing.T) {
+	const decl = "func (f *FichierÉté) Écrire() {}"
+	src := files{"x.go": "package p\n" + decl}
+	s := symbol("x.go", "p/FichierÉté#", "Écrire")
+	s.ID = "scip-go gomod example.com/m v1 `example.com/m/p`/`FichierÉté`#`Écrire`()."
+	got := run(src, "p.FichierÉté.Écrire", s)
+	if got.Status != "complete" || got.Rendered != "x.go:2\n"+decl || len(got.Items) != 1 || got.Items[0].ID != s.ID {
+		t.Errorf("escaped method: %+v", got)
+	}
+	missing := symbol("x.go", "p/", "Open")
+	for _, in := range []string{"", "package p\nfunc Open() {"} {
+		if got := run(files{"x.go": in}, "p.Open", missing); got.Status != "partial" || got.Rendered != "" {
+			t.Errorf("unavailable package: %+v", got)
 		}
 	}
 }
