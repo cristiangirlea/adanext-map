@@ -1,0 +1,231 @@
+package pack_test
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"maps"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/cristiangirlea/adanext-map/internal/model"
+	"github.com/cristiangirlea/adanext-map/internal/pack"
+)
+
+type files map[string]string
+
+func TestQualifiedPackage(t *testing.T) {
+	src := files{
+		"one/calls.go": "package calls\nfunc Open() {}",
+		"two/calls.go": "package testcalls\nfunc Open() {}",
+	}
+	a := symbol("one/calls.go", "scip-go gomod example.com/m v1 `example.com/m/one`/", "Open")
+	b := symbol("two/calls.go", "scip-go gomod example.com/m v1 `example.com/m/two`/", "Open")
+	got := run(src, "calls.Open", a, b)
+	if got.Status != "complete" || got.Rendered != "one/calls.go:2\nfunc Open() {}" {
+		t.Errorf("package qualifier: %+v", got)
+	}
+	if got := pack.Select(nil, revision(src), src, pack.Request{Task: "Open", Tokens: 100, Bytes: 400}); got.Status != "partial" || got.Rendered != "" || got.Reason != "index unavailable" {
+		t.Errorf("missing index: %+v", got)
+	}
+}
+
+func TestDiagnosticReferences(t *testing.T) {
+	src := files{
+		"job.go":      "package p\nfunc Start() { Send() }\nfunc Other() { Ignore() }",
+		"dep.go":      "package p\nfunc Send() { Start(); Ignore() }\nfunc Ignore() {}",
+		"job_test.go": "package p\nfunc TestA() { Start() }\nfunc TestB() { Start() }",
+	}
+	start, send, ignore := symbol("job.go", "p/", "Start"), symbol("dep.go", "p/", "Send"), symbol("dep.go", "p/", "Ignore")
+	ref := func(s model.Symbol) model.Occurrence {
+		return model.Occurrence{Symbol: s.ID, Roles: model.RoleReference}
+	}
+	testRef := ref(start)
+	testRef.Range = model.Range{StartLine: 2, StartCol: 15, EndLine: 2, EndCol: 20}
+	idx := &model.Index{
+		Symbols: []model.Symbol{start, send, ignore, symbol("job_test.go", "p/", "TestA"), symbol("job_test.go", "p/", "TestB")},
+		Documents: []model.Document{
+			{Path: "job.go", Occurrences: []model.Occurrence{ref(send), ref(ignore), ref(send)}},
+			{Path: "dep.go", Occurrences: []model.Occurrence{ref(start), ref(ignore)}},
+			{Path: "job_test.go", Occurrences: []model.Occurrence{testRef}},
+		},
+	}
+	const target = "job.go:2\nfunc Start() { Send() }"
+	const test = target + "\njob_test.go:3\nfunc TestB() { Start() }"
+	const full = test + "\ndep.go:2\nSend()"
+	request := pack.Request{Task: "failing test for Start", Bytes: len(full), Tokens: 100}
+	selectNow := func() pack.Result { return pack.Select(idx, revision(src), src, request) }
+	if got := selectNow(); got.Status != "complete" || got.Rendered != full || len(got.Items) != 3 || got.Items[2].Body || !got.Items[1].Body {
+		t.Fatalf("wrong test, duplicate, or unrelated reference: %+v", got)
+	}
+	request.Bytes = len(test) - 1
+	if got := selectNow(); got.Status != "partial" || got.Rendered != target || got.Reason != "test exceeds budget" {
+		t.Errorf("clipped test: %+v", got)
+	}
+	request.Bytes = len(full)
+	request.Task = "Start"
+	if got := selectNow(); got.Rendered != target {
+		t.Errorf("unexpected expansion: %+v", got)
+	}
+	request.Task = "failing test for Start"
+	for _, r := range []model.Range{{}, {StartLine: 2, StartCol: 16, EndLine: 2, EndCol: 21}} {
+		idx.Documents[2].Occurrences[0].Range = r
+		if got := selectNow(); got.Status != "partial" || got.Rendered != target || got.Reason != "test unavailable" {
+			t.Errorf("unverified test: %+v", got)
+		}
+	}
+	idx.Documents[2].Occurrences[0].Range = model.Range{}
+	src["job_test.go"] = "package p\nvar f=Start\nfunc TestA() { Start:=1; println(0) }"
+	if got := selectNow(); got.Status != "partial" || got.Rendered != target {
+		t.Errorf("assigned a package-level reference to a test: %+v", got)
+	}
+}
+
+func TestIncompleteAlternatives(t *testing.T) {
+	src := files{"a.go": "package a\nfunc Get() {}", "b.go": "package b\nfunc Get() {}"}
+	idx := &model.Index{
+		Documents: []model.Document{{Path: "a.go"}, {Path: "b.go"}},
+		Symbols:   []model.Symbol{symbol("a.go", "a/", "Get"), symbol("b.go", "b/", "Get")},
+	}
+	r := pack.Select(idx, revision(src), src, pack.Request{Task: "Get", Bytes: len("a.go:2\nGet()"), Tokens: 100})
+	if r.Status != "ambiguous" || r.Reason == "" || r.Rendered != "a.go:2\nGet()" {
+		t.Errorf("hid ambiguity: %+v", r)
+	}
+	idx.Symbols[1].Definition.Path = "a.go"
+	if got := pack.Select(idx, revision(src), src, pack.Request{Task: "Get", Bytes: 100, Tokens: 100}); got.Rendered != "" || len(got.Items) != 0 {
+		t.Errorf("credited one declaration under two identities: %+v", got)
+	}
+}
+
+func revision(src files) string {
+	h := sha256.New()
+	for _, p := range slices.Sorted(maps.Keys(src)) {
+		fmt.Fprintf(h, "%s%c%s%c", p, 0, src[p], 0)
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func symbol(p, prefix, name string) model.Symbol {
+	kind := "Function"
+	if strings.HasSuffix(prefix, "#") {
+		kind = "Method"
+	}
+	return model.Symbol{ID: prefix + name + "().", Kind: kind, DisplayName: name, Definition: &model.Location{Path: p}}
+}
+
+func run(src files, task string, syms ...model.Symbol) pack.Result {
+	idx := &model.Index{Symbols: syms}
+	for _, p := range slices.Sorted(maps.Keys(src)) {
+		idx.Documents = append(idx.Documents, model.Document{Path: p})
+	}
+	return pack.Select(idx, revision(src), src, pack.Request{Task: task, Bytes: 1000, Tokens: 250})
+}
+
+func TestReceiverAndAmbiguity(t *testing.T) {
+	src := files{"log.go": "package log\ntype A[T any] struct{}\nfunc (a *A[T]) Flush() { println(1) }\nfunc (b B) Flush() { println(2) }\nfunc Flush() {}\n", "sys/log.go": "package sys\nfunc Flush() {}\n"}
+	a, b := symbol("log.go", "log/A#", "Flush"), symbol("log.go", "log/B#", "Flush")
+	f, g := symbol("log.go", "log/", "Flush"), symbol("sys/log.go", "sys/", "Flush")
+	got := run(src, "Explain Flush", a, b, f, g)
+	if got.Status != "ambiguous" || len(got.Items) != 4 || strings.Contains(got.Rendered, "{") || !reflect.DeepEqual(got, run(src, "Explain Flush", g, f, b, a)) {
+		t.Fatalf("unqualified: %+v", got)
+	}
+	for q, expected := range map[string]string{"A.Flush": "log.go:3\nfunc (a *A[T]) Flush() { println(1) }", "What does B.Flush do?": "log.go:4\nfunc (b B) Flush() { println(2) }", "sys.Flush": "sys/log.go:2\nfunc Flush() {}"} {
+		got := run(src, q, a, b, f, g)
+		if got.Status != "complete" || got.Rendered != expected {
+			t.Errorf("%q: %+v", q, got)
+		}
+	}
+	for _, q := range []string{"", "Flushable", "Other.Flush", "How do we do that?"} {
+		if got := run(src, q, a, b, f, g); got.Status != "no match" || got.Rendered != "" {
+			t.Errorf("%q: %+v", q, got)
+		}
+	}
+}
+
+func TestExactBytes(t *testing.T) {
+	const body = "func Écrire(\r\n\ts string,\r\n) {\r\n\tprintln(\"你好\", s)\r\n}"
+	const sig = "Écrire(\r\n\ts string,\r\n)"
+	const path = "é.go"
+	src := files{path: "package p\r\n//line other.go:42\r\n/*é*/ " + body + "\r\nfunc Other() {}\r\n"}
+	s := symbol(path, "p/", "Écrire")
+	s.Definition.Range = model.Range{StartLine: 2, StartCol: 12, EndLine: 2, EndCol: 19}
+	idx := &model.Index{Documents: []model.Document{{Path: path}}, Symbols: []model.Symbol{s}}
+	label := path + ":3\n"
+	full, short := label+body, label+sig
+	for _, tc := range []struct {
+		bytes, tokens int
+		text, status  string
+	}{
+		{len(full), (len(full) + 3) / 4, full, "complete"},
+		{len(full) - 1, 100, short, "partial"},
+		{math.MaxInt, (len(full)+3)/4 - 1, short, "partial"},
+		{len(short), math.MaxInt, short, "partial"},
+		{len(short) - 1, 100, "", "budget exhausted"},
+		{0, 20, "", "budget exhausted"},
+		{100, -1, "", "budget exhausted"},
+	} {
+		got := pack.Select(idx, revision(src), src, pack.Request{Task: "Écrire", Bytes: tc.bytes, Tokens: tc.tokens})
+		if got.Status != tc.status || got.Rendered != tc.text || got.Digest != sha256.Sum256([]byte(tc.text)) || got.Revision != revision(src) {
+			t.Fatalf("%+v: %+v", tc, got)
+		}
+		if tc.text == "" {
+			if len(got.Items) != 0 {
+				t.Fatal("empty result has items")
+			}
+			continue
+		}
+		x := got.Items[0]
+		if x.First != 3 || x.Last != 3+strings.Count(tc.text, "\n")-1 || x.SourceDigest != sha256.Sum256([]byte(src[path])) || x.ID != s.ID || x.Path != path || x.Start != len(label) || x.End != len(tc.text) || src[path][x.From:x.To] != tc.text[len(label):] {
+			t.Errorf("wrong provenance: %+v", x)
+		}
+	}
+	s.Definition.Range.StartCol--
+	if got := run(src, "Écrire", s); got.Status != "partial" || got.Rendered != "" {
+		t.Errorf("accepted wrong column: %+v", got)
+	}
+}
+
+func TestMissingEvidence(t *testing.T) {
+	s := symbol("a.go", "p/A#", "Move")
+	s.Signature = "func (a A) Move()"
+	for _, input := range []string{
+		"", "package p\nfunc (b B) Move() {}", "package p\nfunc Move() {}",
+		"package p\nfunc (a A) Move() {", "package p\nfunc (a A) Move() {}\nfunc (a A) Move() {}",
+	} {
+		got := run(files{"a.go": input}, "Move", s)
+		if got.Status != "partial" || got.Rendered != "" || got.Reason == "" {
+			t.Errorf("unverified: %+v", got)
+		}
+	}
+	src := files{"a.go": "package p\nfunc (a A) Move()\n"}
+	if got := run(src, "Move", s); got.Status != "partial" || got.Rendered != "a.go:2\n(a A) Move()" || got.Reason != "body unavailable" {
+		t.Errorf("no body: %+v", got)
+	}
+	src["a.go"] += "func (a A) Next() {}"
+	if got := run(src, "failing test for Next", symbol("a.go", "p/A#", "Next")); got.Status != "partial" || got.Reason != "test unavailable" {
+		t.Errorf("no test: %+v", got)
+	}
+}
+
+func TestStaleAndUnsafeInput(t *testing.T) {
+	src := files{"a.go": "package p\nfunc Open() {}", "b.go": "package p"}
+	idx := &model.Index{Documents: []model.Document{{Path: "a.go"}}, Symbols: []model.Symbol{symbol("a.go", "p/", "Open")}}
+	rev := revision(src)
+	src["b.go"] += "\n"
+	req := pack.Request{Task: "Open", Tokens: 100, Bytes: 400}
+	if got := pack.Select(idx, rev, src, req); got.Status != "stale" || len(got.Items) > 0 || got.Rendered != "" {
+		t.Errorf("edit elsewhere: %+v", got)
+	}
+	for _, bad := range []string{"../a.go", "a\n.go", "a\\b.go", "./a.go", "a\x00.go", "a\xff.go"} {
+		if got := run(files{bad: src["a.go"]}, "Open", symbol(bad, "p/", "Open")); got.Rendered != "" || len(got.Items) != 0 {
+			t.Errorf("unsafe path: %q", bad)
+		}
+	}
+	for _, bad := range []string{"\xff", "\x00"} {
+		if got := run(files{"a.go": src["a.go"] + bad}, "Open", idx.Symbols...); got.Rendered != "" || len(got.Items) != 0 {
+			t.Errorf("invalid bytes: %q", bad)
+		}
+	}
+}
