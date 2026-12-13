@@ -3,7 +3,8 @@
 **Status: slices 1 to 5 are built; slice 6, the benchmark, is open.** [PLAN.md](PLAN.md) lists
 the slices in the order they land. The built slices give `adamap index`
 ([docs/index.md](docs/index.md)), the five queries `adamap outline`, `find`, `refs`, `callers` and
-`impact` ([docs/queries.md](docs/queries.md)), `adamap map` ([docs/map.md](docs/map.md)), and
+`impact` ([docs/queries.md](docs/queries.md)), `adamap map` ([docs/map.md](docs/map.md)),
+`adamap pack` ([docs/pack.md](docs/pack.md)), and
 `adamap mcp` and `adamap install` ([docs/mcp.md](docs/mcp.md)), besides `adamap version` and
 `adamap help`.
 
@@ -16,6 +17,8 @@ and answers the questions agents ask most, as a CLI and as an MCP server:
 - `adamap map --tokens 2000` — the files and symbols that matter most, small enough to open a task with
 - `adamap outline <file>` — what a file defines
 - `adamap find <name>`, `adamap refs <symbol>`, `adamap callers <symbol>`, `adamap impact <symbol|file>`
+
+For a host with an authorized snapshot, `adamap pack` selects exact Go excerpts from JSON on stdin.
 
 One Go binary. No C compiler, no language server process, no model calls, no telemetry.
 

@@ -1,20 +1,92 @@
-# Selecting Go source in memory
+# Selecting Go source with adamap pack
 
-[`pack.Select`](../internal/pack/pack.go) returns exact Go source excerpts for a task.
-It is an internal function. No command, server or file reader exposes it.
+`adamap pack` reads one host-supplied snapshot on standard input and writes a single
+JSON line. It calls [the selector](../internal/pack/pack.go) in memory. It never opens
+source paths, scans a worktree, reads or updates a store, or starts an indexer.
 
-## What the caller provides
+## Round trip
 
-Supply a trusted index, its expected source revision, a map of permitted relative paths
-to file contents, and a request with the task and both byte and estimated token limits.
-The caller binds the index to the expected revision and keeps the inputs immutable
-during selection. This code cannot authenticate an index or establish worktree freshness.
+Build `go build -o adamap ./cmd/adamap` and run this Python 3 example from the
+same directory. The synthetic index has one document and one definition.
+
+```python
+import base64, hashlib, json, subprocess
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+source = "package p\nfunc Read() int { return 7 }\n"
+index = json.dumps({
+    "tool": {"name": "fixture"},
+    "documents": [{"path": "p.go"}],
+    "symbols": [{"id": "p/Read().", "kind": "Function", "display_name": "Read",
+                 "definition": {"path": "p.go", "range": {}}}],
+}).encode()
+request = {
+    "version": 1, "task": "Read", "bytes": 512, "tokens": 128,
+    "revision": digest(b"p.go\x00" + source.encode() + b"\x00"),
+    "sources": {"p.go": source},
+    "index_sha256": digest(index),
+    "index": base64.b64encode(index).decode("ascii"),
+}
+reply = json.loads(subprocess.check_output(
+    ["./adamap", "pack"], input=json.dumps(request).encode(), timeout=10))
+assert reply["status"] == "complete"
+assert reply["rendered"] == "p.go:2\nfunc Read() int { return 7 }"
+assert reply["digest"] == digest(reply["rendered"].encode())
+assert reply["items"][0]["source_digest"] == digest(source.encode())
+```
+
+## Wire format, version 1
+
+The trusted host chooses the executable, project, index, allowed paths and budgets.
+It supplies expected digests from the **same authorized snapshot** and rechecks access
+and freshness before using a result. Only the task text comes from the requester.
+The example computes both digests from a fixed fixture. Computing them from unchecked
+live inputs cannot establish their origin or detect a stale index.
+
+Pass no arguments after `pack`. Send one UTF-8 JSON object and close stdin. All fields
+are required. The request fits in 8 MiB including whitespace. The request and decoded
+index each allow 65,536 JSON values including arrays and objects, nested at most ten
+levels below the root. Use exact field names. Nulls, duplicate keys, unknown fields
+and malformed Unicode are rejected.
+
+| Request field | Value |
+|---|---|
+| `version` | Integer 1. |
+| `task` | Nonblank text up to 4096 UTF-8 bytes, without NUL. |
+| `bytes`, `tokens` | Positive integers up to 65,536 rendered bytes and 16,384 estimated tokens. Both limits apply. |
+| `sources` | Object with 1 to 512 permitted paths as keys and exact UTF-8 file contents as strings, up to 2 MiB of file contents total. |
+| `revision` | Expected SHA-256 of the supplied sources, as described below. |
+| `index` | Standard padded base64 without line breaks, encoding up to 2 MiB of **uncompressed** format 1 store JSON, the [index model](../internal/model/model.go). |
+| `index_sha256` | SHA-256 of those exact decoded index bytes including any final newline. |
+
+All SHA-256 values are lowercase hexadecimal. Use a valid index with 1 to 512 distinct
+documents and unique symbol IDs per scope. Definitions must name indexed documents.
+A document may have no supplied source. The selector can report missing evidence for
+it. A digest mismatch produces `stale` with no excerpts. Check the index identity before
+interpreting the index. The command cannot prove that a well-formed index is correct.
+
+A successful process (exit 0) echoes the requested `version`, `revision`, and
+`index_sha256`, even for a stale snapshot. Inspect `status` and `reason` before using
+`rendered`. The `digest` covers the UTF-8 bytes of that string. The `items` array
+contains one object per excerpt with `id`, `path`, `reason`, `body`, `source_digest`,
+`first`, `last`, `from`, `to`, `start` and `end`. See the ranges and outcomes below.
+
+Allow at most 1 MiB for stdout, including escaping, metadata and the final LF.
+A reply exceeding the limit is refused in full. Exit 2 indicates a usage, input or
+index error. Exit 1 indicates an oversized reply or output failure. Discard stdout
+on any failure. Diagnostics omit the supplied data. The host enforces timeout and
+cancellation and treats all returned content as untrusted reference material.
+
+## Source identity
 
 The revision uses the [offline fixture](../bench/internal/selection/fixture_test.go)
 convention. In sorted path order, hash each path, a NUL byte, the exact file bytes and a
 NUL byte together in one SHA-256 stream. Use lowercase hexadecimal. All files count,
 including those the result omits. A changed snapshot, unsafe or noncanonical path,
-invalid UTF-8 or embedded NUL yields `stale` with no source.
+or embedded NUL yields `stale` with no source. Malformed wire Unicode is rejected
+before selection with exit 2.
 
 ## What qualifies
 

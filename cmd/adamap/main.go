@@ -41,6 +41,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runImpact(args[1:], stdout, stderr)
 	case "map":
 		return runMap(args[1:], stdout, stderr)
+	case "pack":
+		return runPack(args[1:], os.Stdin, stdout, stderr)
 	case "mcp":
 		return runMCP(args[1:], os.Stdin, stdout, stderr)
 	case "install":
@@ -68,6 +70,7 @@ commands:
   callers   list the symbols that call or use a symbol
   impact    list what depends on a symbol or a file, transitively
   map       print the files and symbols that matter most, within a token budget (adamap map -h)
+  pack      select Go excerpts from a bounded JSON snapshot on stdin (adamap pack -h)
   mcp       serve the map and the queries as MCP tools on stdin and stdout (adamap mcp -h)
   install   print or write the entry an agent host needs to start adamap mcp (adamap install -h)
 
