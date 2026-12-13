@@ -327,7 +327,11 @@ func TestPackReturnsReferencesWithExactSpans(t *testing.T) {
 		text := []string{"func Start() { Send() }", "func TestA(t *testing.T) { Start() }", "Send()"}[i]
 		reason := []string{"target", "referencing test", "direct reference"}[i]
 		pos := func(k string) int { return int(item[k].(float64)) }
-		if item["path"] != path || item["reason"] != reason || item["body"] != (i < 2) || item["source_digest"] != packSHA(files[path]) ||
+		id := []string{"p/Start().", "p/TestA().", "p/Send()."}[i]
+		start := []int{9, 45, 89}[i]
+		from := []int{10, 10, 15}[i]
+		if item["id"] != id || pos("start") != start || pos("end") != start+len(text) || pos("from") != from || pos("to") != from+len(text) ||
+			item["path"] != path || item["reason"] != reason || item["body"] != (i < 2) || item["source_digest"] != packSHA(files[path]) ||
 			files[path][pos("from"):pos("to")] != text || got["rendered"].(string)[pos("start"):pos("end")] != text || pos("first") != 2 || pos("last") != 2 {
 			t.Errorf("wrong span %d: %v", i, item)
 		}
