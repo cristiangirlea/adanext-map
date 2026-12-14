@@ -1,5 +1,11 @@
 # adamap — a code map for AI agents
 
+**Problem.** Syntax search can find a name without telling you which symbol it refers to or what might break if you change it.
+
+**Who it’s for.** Developers and coding agents navigating repositories with a SCIP index.
+
+**When to use it.** Use the compiler-derived index for definitions, references, callers, and impact, without keeping a language server running or asking a model to infer code relationships.
+
 **v0.1.0 is the first source release.** It includes SCIP indexing, code queries, ranked maps,
 budgeted Go excerpts, and an MCP server. The comparative benchmark is still open; see
 [PLAN.md](PLAN.md) and the [changelog](CHANGELOG.md).
