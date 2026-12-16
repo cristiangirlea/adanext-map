@@ -127,6 +127,9 @@ repository); a fail-closed push guard (#8).
   approves them. Slice 6 stays open for the authorized pilot. Issue #6's text was read from its
   public page, since `gh` had no valid credentials in this session; the candidate tasks were taken
   from merge commits in git history, for the same reason.
+- #6 follow-up: the Windows wiring smoke is not the comparative pilot. Before enabling
+  real cells, require Claude's exact manifest CLI version at startup and at each cell boundary.
+  The check does not attest to the executable throughout a cell or the provider's model internals.
 - 2026-10-13 (#24, query follow-ups): `impact` reports `unattributed` as `callers` does: the references,
   to the target or to a symbol whose callers the walk looked up, that lie in no definition (a walk
   that reaches one now prints a note on stderr). `--json` writes DEL and the C1 controls as unicode
