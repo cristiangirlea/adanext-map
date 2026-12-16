@@ -208,10 +208,13 @@ repository); a fail-closed push guard (#8).
   the test override remains. Caller repository-selection and config-injection environment variables
   are removed alongside pathspec settings so git reads the requested repository. Unix git calls
   use a separate process group killed on timeout or an interrupt/SIGTERM signal; other systems
-  use plain process cancellation, and Windows kills only git itself. Dirty status
+  use plain process cancellation, and Windows terminates only the directly started process. Dirty status
   stops at its first NUL-terminated record. MCP structured JSON uses the CLI's DEL/C1 escaping.
   Encoder buffers above 64 KiB are released after each value; allocation measurement runs in an
   isolated test subprocess so parallel package tests cannot change its process-wide counters.
+- #62 follow-up: interrupted Git commands return a cancellation, never an ordinary exit code.
+  On Windows the directly started process may be a launcher, so returned cancellation does not
+  guarantee its descendants have exited. Full Windows process-tree cancellation remains open.
 - 2026-11-05 (#29): documents outside the project or at its root are skipped before their
   discarded contents are validated. A kept document whose name `CheckPath` refuses as a known
   unsafe name (`ErrUnsafeName`: a Windows device name, a colon or a control character) is still
