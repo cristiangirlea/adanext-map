@@ -415,7 +415,7 @@ func TestScopeAtUsesSkipPointersAcrossDeepNesting(t *testing.T) {
 	x := New(&model.Index{Documents: []model.Document{{Path: "x.go", Occurrences: occs}}})
 	scopes := x.scopes[0]
 	leaf := &scopes[len(scopes)-1]
-	if leaf.jump <= 0 || leaf.jump == int32(len(scopes)-1) {
+	if leaf.jump <= 0 || leaf.jump >= leaf.parent {
 		t.Fatalf("no nontrivial skip: %+v", leaf)
 	}
 	// Removing the leaf's linear links makes a parent or up walk fail without relying on timing.
