@@ -99,6 +99,7 @@ func TestParsePluginList(t *testing.T) {
 
 func TestExecuteRefusesWhenThePluginsCannotBeListed(t *testing.T) {
 	m := benchtest.Pilot()
+	installClaudeStub(t)
 	home := t.TempDir()
 	o := runner.Options{
 		Manifest: m, Approval: m.PlannedRuns(),
@@ -124,6 +125,25 @@ func TestExecuteRefusesWhenThePluginsCannotBeListed(t *testing.T) {
 // the settings file it was given and its environment to BENCH_TEST_DUMP, then answers as a
 // subscription session that did nothing.
 func claudeStub() int {
+	if slices.Equal(os.Args[1:], []string{"--version"}) {
+		mode := os.Getenv("BENCH_TEST_VERSION")
+		if p := os.Getenv("BENCH_TEST_VERSION_MODE_FILE"); p != "" {
+			if modeFromFile, err := os.ReadFile(p); err == nil {
+				mode = string(modeFromFile)
+			}
+		}
+		switch mode {
+		case "wrong":
+			fmt.Println("2.1.9 (Claude Code)")
+		case "bad":
+			fmt.Println("unknown")
+		case "error":
+			return 7
+		default:
+			fmt.Println("2.1.0 (Claude Code)")
+		}
+		return 0
+	}
 	io.Copy(io.Discard, os.Stdin)
 	args := os.Args[1:]
 	i := slices.Index(args, "--settings")
@@ -141,6 +161,11 @@ func claudeStub() int {
 	}
 	f.Write(dump)
 	f.Close()
+	if p := os.Getenv("BENCH_TEST_VERSION_CHANGE_AFTER_CELL"); p != "" {
+		if err := os.WriteFile(p, []byte("wrong"), 0o600); err != nil {
+			return 2
+		}
+	}
 	fmt.Println(`{"type":"system","subtype":"init","apiKeySource":"none","session_id":"s"}`)
 	fmt.Println(`{"type":"result","subtype":"success","is_error":false,"result":"pkg/a.go pkg/b.go","session_id":"s","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}`)
 	return 0
@@ -153,32 +178,8 @@ func TestExecuteGivesTheClaudeCellsTheListedPlugins(t *testing.T) {
 	m := smoke(t, pre, fix)
 	m.Synthetic = false
 	m.Backends = benchtest.Pilot().Backends
-	bin, dump := t.TempDir(), t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := "claude"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	stub := filepath.Join(bin, name)
-	data, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(stub, data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	// The real CLI must never run from a test: claude has to be the stub.
-	found, err := exec.LookPath("claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a, b := evalPath(t, found), evalPath(t, stub); a != b {
-		t.Fatalf("claude resolves to %s, not the stub %s", a, b)
-	}
+	installClaudeStub(t)
+	dump := t.TempDir()
 	o := options(t, m, src, m.PlannedRuns())
 	o.Environ = append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "CLAUDE_CODE_PLUGIN_DIRS=/mods", "BENCH_TEST_DUMP="+dump)
 	var listedWith []string
@@ -216,6 +217,116 @@ func TestExecuteGivesTheClaudeCellsTheListedPlugins(t *testing.T) {
 		if slices.ContainsFunc(cell.Env, func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "CLAUDE_CODE_PLUGIN_DIRS=") }) {
 			t.Fatalf("cell %s: CLAUDE_CODE_PLUGIN_DIRS reached the worker", p)
 		}
+	}
+}
+
+func installClaudeStub(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "claude"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	stub := filepath.Join(bin, name)
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stub, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The real CLI must never run from a test: claude has to be the stub.
+	found, err := exec.LookPath("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b := evalPath(t, found), evalPath(t, stub); a != b {
+		t.Fatalf("claude resolves to %s, not the stub %s", a, b)
+	}
+}
+
+func TestExecuteRefusesClaudeVersionDriftBeforePluginsOrWorkspaces(t *testing.T) {
+	installClaudeStub(t)
+	for mode, want := range map[string]string{
+		"wrong": "got \"2.1.9\"",
+		"bad":   "could not parse Claude CLI version",
+		"error": "failed (exit 7)",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			m := benchtest.Pilot()
+			o := runner.Options{
+				Manifest: m, Approval: m.PlannedRuns(),
+				Environ:    append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "BENCH_TEST_VERSION="+mode),
+				RecordsDir: filepath.Join(t.TempDir(), "records"), WorkDir: filepath.Join(t.TempDir(), "work"),
+				ListPlugins: func(context.Context, []string) ([]string, error) {
+					t.Fatal("plugin listing started despite invalid CLI version")
+					return nil, nil
+				},
+			}
+			err := runner.Execute(context.Background(), o)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %v, want %q", err, want)
+			}
+			for _, dir := range []string{o.WorkDir, o.RecordsDir} {
+				if _, err := os.Stat(dir); !os.IsNotExist(err) {
+					t.Fatalf("expected no work directory %s, got %v", dir, err)
+				}
+			}
+		})
+	}
+}
+
+func TestExecuteRefusesClaudeChangeBetweenPreflightAndCell(t *testing.T) {
+	installClaudeStub(t)
+	m := benchtest.Pilot()
+	modeFile := filepath.Join(t.TempDir(), "version-change")
+	o := runner.Options{
+		Manifest: m, Approval: m.PlannedRuns(),
+		Environ:    append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "BENCH_TEST_VERSION_MODE_FILE="+modeFile),
+		RecordsDir: filepath.Join(t.TempDir(), "records"), WorkDir: filepath.Join(t.TempDir(), "work"),
+		ListPlugins: func(context.Context, []string) ([]string, error) {
+			return nil, os.WriteFile(modeFile, []byte("wrong"), 0o600)
+		},
+	}
+	err := runner.Execute(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "not started: refusing to run") {
+		t.Fatalf("expected the per-cell check to refuse, got %v", err)
+	}
+	for _, dir := range []string{o.WorkDir, o.RecordsDir} {
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatalf("expected empty %s, got %v (%v)", dir, entries, err)
+		}
+	}
+}
+
+func TestExecuteRefusesClaudeVersionDriftAfterARecordedCell(t *testing.T) {
+	installClaudeStub(t)
+	src, pre, fix := repo(t)
+	m := smoke(t, pre, fix)
+	m.Synthetic = false
+	m.Backends = benchtest.Pilot().Backends
+	m.Tasks, m.Repeats = m.Tasks[:1], 1
+	o := options(t, m, src, m.PlannedRuns())
+	modeFile := filepath.Join(t.TempDir(), "version-change")
+	o.Environ = append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "BENCH_TEST_DUMP="+t.TempDir(),
+		"BENCH_TEST_VERSION_MODE_FILE="+modeFile, "BENCH_TEST_VERSION_CHANGE_AFTER_CELL="+modeFile)
+	o.ListPlugins = func(context.Context, []string) ([]string, error) { return nil, nil }
+	plan := m.Plan()
+	if len(plan) != 2 {
+		t.Fatalf("want two cells; got %d", len(plan))
+	}
+	err := runner.Execute(context.Background(), o)
+	if err == nil || !strings.Contains(err.Error(), "run "+plan[1].ID+" not started: refusing to run") {
+		t.Fatalf("expected a refusal for the second cell; got %v", err)
+	}
+	names, err := os.ReadDir(o.RecordsDir)
+	if err != nil || len(names) != 1 || names[0].Name() != plan[0].ID+".json" {
+		t.Fatalf("expected only the first cell's completed record, got %v (%v)", names, err)
 	}
 }
 

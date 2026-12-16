@@ -52,12 +52,7 @@ func ParsePluginList(data []byte) ([]string, error) {
 // would come back in every session, and, when a claude backend runs, lists the installed plugins
 // so each cell can turn them off. A list that cannot be read stops the execution.
 func WorkerSetup(ctx context.Context, claude bool, environ []string, list func(context.Context, []string) ([]string, error)) ([]string, []string, error) {
-	var env []string
-	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "CLAUDE_CODE_PLUGIN_DIRS") {
-			env = append(env, kv)
-		}
-	}
+	env := workerEnv(environ)
 	if !claude {
 		return nil, env, nil
 	}
@@ -66,4 +61,14 @@ func WorkerSetup(ctx context.Context, claude bool, environ []string, list func(c
 		return nil, nil, errors.Join(errors.New("refusing to run: the installed plugins could not be listed, so they cannot be turned off in the workers"), err)
 	}
 	return plugins, env, nil
+}
+
+func workerEnv(environ []string) []string {
+	var env []string
+	for _, kv := range environ {
+		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "CLAUDE_CODE_PLUGIN_DIRS") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
