@@ -8,5 +8,6 @@ import (
 func gitTerminationSignals() []os.Signal { return nil }
 
 func configureGitProcess(cmd *exec.Cmd) {
-	// CommandContext kills only git on Windows; WaitDelay bounds inherited pipe waits.
+	// CommandContext cancels the directly started process. A Git launcher may leave a child;
+	// WaitDelay bounds the inherited pipe waits, not the child lifetime.
 }

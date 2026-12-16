@@ -56,8 +56,9 @@ no longer make the tree dirty (a different checked-out commit still does).
 
 Git calls have a two-minute timeout per command, including reads of ignore files. On Unix,
 git runs in its own process group, which is killed on timeout or after the first dirty record.
-On Windows, only git itself is killed; child processes may remain. A timeout fails
-indexing; MCP `status` reports it as `git_error` and cannot tell whether the store is stale.
+On Windows, cancellation kills the directly started process; a Git launcher may leave its child
+running. A timeout or interruption fails indexing; MCP `status` reports it as `git_error` and
+cannot tell whether the store is stale.
 Caller `GIT_*_PATHSPECS` settings are removed so the store exclusion always applies. Repository
 selection variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
 `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`,

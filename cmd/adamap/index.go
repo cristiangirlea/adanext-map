@@ -282,6 +282,10 @@ func gitExecute(repo string, opts []string, dirtyOnly bool, args ...string) (str
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", fmt.Errorf("git %s: timed out after %s", args[0], gitTimeout)
 	}
+	// Keep interruption distinct from a normal exit status on every platform.
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return "", fmt.Errorf("git %s: interrupted: %w", args[0], context.Canceled)
+	}
 	if err != nil {
 		if msg := strings.TrimSpace(errOut.String()); msg != "" {
 			return "", fmt.Errorf("git %s: %s", args[0], query.SafeLines(msg))
