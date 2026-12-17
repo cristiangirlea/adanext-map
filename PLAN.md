@@ -343,3 +343,11 @@ repository); a fail-closed push guard (#8).
 - 2026-12-13 (#106): [adamap pack](docs/pack.md) accepts one versioned JSON request
   on stdin. The trusted caller supplies the authorized snapshot, index and both expected
   digests. Source and index identities are checked in memory. No MCP or store change.
+- 2026-12-17 (#113): the push guard and its tests are adanext-exec's merged files again, replacing
+  the copy changed here in #54. What #54 closed is covered there, except that read-only `git tag -l`
+  and `gh release list` are refused again (settings.json denies them anyway), a GraphQL mutation
+  outside the guard's list passes (`addComment`, `createLinkedBranch`), a query hidden beside a
+  spelt one or with only its start spelt is not seen, a bare push over `ssh` is judged by this
+  checkout's branch, and a push inside a PowerShell script block made from a here-string is not
+  seen. The hook now blocks when it fails or runs out of time. Its tests take longer, so CI's limit
+  goes from 15 to 25 minutes for the Windows runner.
