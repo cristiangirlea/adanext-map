@@ -13,7 +13,8 @@ func gitTerminationSignals() []os.Signal {
 	return []os.Signal{syscall.SIGTERM}
 }
 
-func configureGitProcess(cmd *exec.Cmd) {
+// runGit runs cmd in its own process group; contained says that a stop ends git's children too.
+func runGit(cmd *exec.Cmd) (contained bool, err error) {
 	// A git child can inherit the pipes or block on input after git itself is killed.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -23,4 +24,5 @@ func configureGitProcess(cmd *exec.Cmd) {
 		}
 		return err
 	}
+	return true, cmd.Run()
 }
