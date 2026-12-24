@@ -9,6 +9,7 @@ import (
 
 func gitTerminationSignals() []os.Signal { return nil }
 
-func configureGitProcess(cmd *exec.Cmd) {
-	// Platforms without Unix process groups retain CommandContext's process cancellation.
+// runGit runs cmd with CommandContext's own cancellation, which ends only the started process.
+func runGit(cmd *exec.Cmd) (contained bool, err error) {
+	return false, cmd.Run()
 }

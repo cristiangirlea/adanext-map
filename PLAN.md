@@ -217,7 +217,7 @@ repository); a fail-closed push guard (#8).
   isolated test subprocess so parallel package tests cannot change its process-wide counters.
 - #62 follow-up: interrupted Git commands return a cancellation, never an ordinary exit code.
   On Windows the directly started process may be a launcher, so returned cancellation does not
-  guarantee its descendants have exited. Full Windows process-tree cancellation remains open.
+  guarantee its descendants have exited (closed by the 2026-12-24 entry).
 - 2026-11-05 (#29): documents outside the project or at its root are skipped before their
   discarded contents are validated. A kept document whose name `CheckPath` refuses as a known
   unsafe name (`ErrUnsafeName`: a Windows device name, a colon or a control character) is still
@@ -351,3 +351,13 @@ repository); a fail-closed push guard (#8).
   checkout's branch, and a push inside a PowerShell script block made from a here-string is not
   seen. The hook now blocks when it fails or runs out of time. Its tests take longer, so CI's limit
   goes from 15 to 25 minutes for the Windows runner.
+- 2026-12-24 (#62): on Windows each git call runs in its own job object, closed at the end of the call
+  with kill-on-close, so a stop, the first dirty record or a killed adamap also ends the git a
+  launcher started. Git starts suspended and is resumed once it is in the job, so nothing starts
+  outside it. `golang.org/x/sys/windows`, already in the module graph through the MCP SDK, becomes a
+  direct dependency for the job calls. The resume is ntdll's `NtResumeProcess`, which Microsoft does
+  not document: the documented way lists every thread of the machine and took about 200 ms a call
+  with 19,700 threads, where the job itself adds no measurable time. Where the job is refused git
+  runs as before and a stop's message says what may still run. An adamap killed between git's start
+  and the assignment leaves one suspended git behind. Other systems than Unix and Windows keep
+  plain process cancellation, with the same message.
