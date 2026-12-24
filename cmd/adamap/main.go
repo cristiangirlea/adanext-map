@@ -10,7 +10,7 @@ import (
 )
 
 // Version is what `adamap version` prints. A release tag must match it.
-const Version = "0.0.1-dev"
+const Version = "0.1.0"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
