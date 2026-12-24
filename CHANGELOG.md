@@ -5,16 +5,21 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-14
+## [0.1.0] - 2026-12-25
 
 ### Added
 
 - Build a per-commit code index from SCIP, using a local Rust or Go indexer or a supplied file.
 - Inspect definitions, references, callers and impact, or request a ranked repository map.
 - Use the queries from the CLI or over stdio MCP. Print host configuration for Claude Code or Codex.
-
 - [`adamap pack`](docs/pack.md) selects Go excerpts from a supplied snapshot within
   byte and token budgets and returns their source ranges and digests (#107).
+
+### Fixed
+
+- An interrupted Git call is reported as interrupted instead of as an ordinary command failure (#111).
+- On Windows, a Git call that times out or is interrupted also ends the processes Git started. Where
+  Windows does not allow that, the error says that they may still run (#115).
 
 [Unreleased]: https://github.com/cristiangirlea/adanext-map/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/cristiangirlea/adanext-map/releases/tag/v0.1.0
