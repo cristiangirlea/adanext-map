@@ -88,7 +88,13 @@ func Execute(ctx context.Context, o Options) error {
 		list = InstalledPlugins
 	}
 	claude := slices.ContainsFunc(m.Backends, func(b manifest.Backend) bool { return b.CLI == "claude" })
-	plugins, env, err := WorkerSetup(ctx, claude, scrub(o.Environ), list)
+	environ := workerEnv(scrub(o.Environ))
+	for _, backend := range m.Backends {
+		if err := checkClaudeVersion(ctx, environ, backend, nil); err != nil {
+			return err
+		}
+	}
+	plugins, env, err := WorkerSetup(ctx, claude, environ, list)
 	if err != nil {
 		return err
 	}
@@ -140,6 +146,9 @@ func Execute(ctx context.Context, o Options) error {
 			fmt.Fprintf(o.Log, "run %s: met the plan's limit before (%s), started again\n", run.ID, limited)
 		}
 		c := Cell{Run: run, Task: tasks[run.Task], Condition: conds[run.Condition], Backend: backends[run.Backend], Execution: m.Execution, Plugins: plugins}
+		if err := checkClaudeVersion(ctx, env, c.Backend, c.Condition.Env); err != nil {
+			return fmt.Errorf("run %s not started: %w", run.ID, err)
+		}
 		fmt.Fprintf(o.Log, "run %d/%d %s\n", run.Seq, m.PlannedRuns(), run.ID)
 		r, err := o.one(ctx, c, env, hits)
 		if errors.Is(err, ErrPlanLimit) {

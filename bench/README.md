@@ -5,10 +5,17 @@ latency against no tool, the host's built-in LSP, Serena and CodeGraph? It holds
 manifest, a runner that drives coding CLIs on their subscription plans, the result records, and the
 reducer that writes `bench/RESULTS.md`.
 
-**Status: the framework exists; no measured results exist yet.** No real agent run has happened.
-`pilot-1.json` pins every identity, its 16 tasks are approved, and the owner chose its 240 runs
-(issue #67). It waits for the wiring smoke and the run, below. Until then there is no
-`bench/RESULTS.md`, and the README makes no claim.
+**Status: the framework is implemented; the comparative pilot has not run.** Local records
+from 2026-11-21 hold one Claude run per condition for a one-task wiring smoke. Those records do
+not independently establish the executable version or confirm every init-event check. No smoke
+on the refreshed toolchain has run. The old records are not pilot results or evidence that
+adamap improves correctness, usage or latency. There is no `bench/RESULTS.md` and no comparative
+claim.
+
+`pilot-1.json` records the historical toolchain pins and the approved 16 tasks (240 runs; issue
+#67). Before running it, verify the installed identities against those pins. If the toolchain
+has changed, record the new pins in a separate manifest, re-run the bounded wiring smoke and
+confirm the run budget for the new configuration. Never reuse old smoke records as pilot records.
 
 adamap itself never calls a model. The runner starts the CLIs the manifest names, refuses to start
 when a provider API key is set, and never moves to API access. It runs without hrn.
@@ -92,6 +99,8 @@ dry run can still be printed while blockers remain; a real run cannot.
 A real `run` refuses unless every one of these holds:
 
 - the manifest has no issue at all;
+- Claude reports the manifest's exact backend version at startup and at each cell boundary;
+  this does not attest to the executable throughout a cell or pin the provider's model implementation;
 - `--i-have-approval-for-N-runs` equals the plan's run count (tasks x conditions x backends x
   repeats), and the budget's `max_runs` covers it. The approval error, dry run and execution
   log state the maximum CLI sessions: runs x `execution.max_attempts` (240 runs with two

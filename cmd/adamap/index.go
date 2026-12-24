@@ -263,7 +263,6 @@ func gitExecute(repo string, opts []string, dirtyOnly bool, args ...string) (str
 	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
 	defer cancel()
 	cmd := gitCommand(ctx, "git", slices.Concat([]string{"-C", repo}, gitSafely(hooks), opts, args)...)
-	configureGitProcess(cmd)
 	cmd.WaitDelay = time.Second
 	cmd.Env = gitEnvironment()
 	var errOut strings.Builder
@@ -275,12 +274,27 @@ func gitExecute(repo string, opts []string, dirtyOnly bool, args ...string) (str
 	} else {
 		cmd.Stdout = &out
 	}
-	err = cmd.Run()
+	contained, err := runGit(cmd)
 	if probe.found {
 		return "dirty", nil
 	}
+	var left string
+	if !contained {
+		left = " (processes it started may still run)"
+	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", fmt.Errorf("git %s: timed out after %s", args[0], gitTimeout)
+		return "", fmt.Errorf("git %s: timed out after %s%s", args[0], gitTimeout, left)
+	}
+	// Keep interruption distinct from a normal exit status on every platform.
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return "", fmt.Errorf("git %s: interrupted%s: %w", args[0], left, context.Canceled)
+	}
+	// Git ended but a process it started still holds its output, which may be incomplete.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		if msg := strings.TrimSpace(errOut.String()); msg != "" {
+			err = fmt.Errorf("%s: %w", query.SafeLines(msg), err)
+		}
+		return "", fmt.Errorf("git %s%s: %w", args[0], left, err)
 	}
 	if err != nil {
 		if msg := strings.TrimSpace(errOut.String()); msg != "" {

@@ -127,6 +127,9 @@ repository); a fail-closed push guard (#8).
   approves them. Slice 6 stays open for the authorized pilot. Issue #6's text was read from its
   public page, since `gh` had no valid credentials in this session; the candidate tasks were taken
   from merge commits in git history, for the same reason.
+- #6 follow-up: the Windows wiring smoke is not the comparative pilot. Before enabling
+  real cells, require Claude's exact manifest CLI version at startup and at each cell boundary.
+  The check does not attest to the executable throughout a cell or the provider's model internals.
 - 2026-10-13 (#24, query follow-ups): `impact` reports `unattributed` as `callers` does: the references,
   to the target or to a symbol whose callers the walk looked up, that lie in no definition (a walk
   that reaches one now prints a note on stderr). `--json` writes DEL and the C1 controls as unicode
@@ -208,10 +211,13 @@ repository); a fail-closed push guard (#8).
   the test override remains. Caller repository-selection and config-injection environment variables
   are removed alongside pathspec settings so git reads the requested repository. Unix git calls
   use a separate process group killed on timeout or an interrupt/SIGTERM signal; other systems
-  use plain process cancellation, and Windows kills only git itself. Dirty status
+  use plain process cancellation, and Windows terminates only the directly started process. Dirty status
   stops at its first NUL-terminated record. MCP structured JSON uses the CLI's DEL/C1 escaping.
   Encoder buffers above 64 KiB are released after each value; allocation measurement runs in an
   isolated test subprocess so parallel package tests cannot change its process-wide counters.
+- #62 follow-up: interrupted Git commands return a cancellation, never an ordinary exit code.
+  On Windows the directly started process may be a launcher, so returned cancellation does not
+  guarantee its descendants have exited (closed by the 2026-12-24 entry).
 - 2026-11-05 (#29): documents outside the project or at its root are skipped before their
   discarded contents are validated. A kept document whose name `CheckPath` refuses as a known
   unsafe name (`ErrUnsafeName`: a Windows device name, a colon or a control character) is still
@@ -337,3 +343,21 @@ repository); a fail-closed push guard (#8).
 - 2026-12-13 (#106): [adamap pack](docs/pack.md) accepts one versioned JSON request
   on stdin. The trusted caller supplies the authorized snapshot, index and both expected
   digests. Source and index identities are checked in memory. No MCP or store change.
+- 2026-12-17 (#113): the push guard and its tests are adanext-exec's merged files again, replacing
+  the copy changed here in #54. What #54 closed is covered there, except that read-only `git tag -l`
+  and `gh release list` are refused again (settings.json denies them anyway), a GraphQL mutation
+  outside the guard's list passes (`addComment`, `createLinkedBranch`), a query hidden beside a
+  spelt one or with only its start spelt is not seen, a bare push over `ssh` is judged by this
+  checkout's branch, and a push inside a PowerShell script block made from a here-string is not
+  seen. The hook now blocks when it fails or runs out of time. Its tests take longer, so CI's limit
+  goes from 15 to 25 minutes for the Windows runner.
+- 2026-12-24 (#62): on Windows each git call runs in its own job object, closed at the end of the call
+  with kill-on-close, so a stop, the first dirty record or a killed adamap also ends the git a
+  launcher started. Git starts suspended and is resumed once it is in the job, so nothing starts
+  outside it. `golang.org/x/sys/windows`, already in the module graph through the MCP SDK, becomes a
+  direct dependency for the job calls. The resume is ntdll's `NtResumeProcess`, which Microsoft does
+  not document: the documented way lists every thread of the machine and took about 200 ms a call
+  with 19,700 threads, where the job itself adds no measurable time. Where the job is refused git
+  runs as before and a stop's message says what may still run. An adamap killed between git's start
+  and the assignment leaves one suspended git behind. Other systems than Unix and Windows keep
+  plain process cancellation, with the same message.

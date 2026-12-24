@@ -64,7 +64,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     # Bash on every runner keeps the steps the same.
     defaults:
       run:
