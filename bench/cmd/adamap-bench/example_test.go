@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -61,10 +62,37 @@ func TestTheExampleManifestHasOnlyOwnerBlockers(t *testing.T) {
 	}
 }
 
-// The pilot's manifest has no issue at all, and its tasks are the example's candidates as they
+// A pilot's manifest has no issue at all, and its tasks are the example's candidates as they
 // were, approved by the owner: only the status and the approval note differ.
-func TestThePilotManifestIsReadyAndHoldsTheApprovedCandidates(t *testing.T) {
-	m, err := manifest.Load("../../pilot-1.json")
+func TestThePilotManifestsAreReadyAndHoldTheApprovedCandidates(t *testing.T) {
+	for _, path := range []string{"../../pilot-1.json", "../../pilot-2.json"} {
+		t.Run(path, func(t *testing.T) { checkPilot(t, path) })
+	}
+}
+
+// Pilot 2 is pilot 1 with newer Claude Code and adamap pins and nothing else.
+func TestPilot2ChangesOnlyThePins(t *testing.T) {
+	old, err := os.ReadFile("../../pilot-1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile("../../pilot-2.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.NewReplacer(
+		`"name": "pilot-1"`, `"name": "pilot-2"`,
+		"c93f98e1f07f91045691c8055e2c3a1ea1651ca2", "d106f734cea03e643c0987247fe67a6812febf86",
+		"(Version 0.0.1-dev)", "(Version 0.1.0)",
+		`"version": "2.1.284"`, `"version": "2.1.358"`,
+	).Replace(string(old))
+	if string(got) != want {
+		t.Fatal("pilot-2.json differs from pilot-1.json beyond its name and pins")
+	}
+}
+
+func checkPilot(t *testing.T, path string) {
+	m, err := manifest.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +123,7 @@ func TestThePilotManifestIsReadyAndHoldsTheApprovedCandidates(t *testing.T) {
 			t.Errorf("%s differs from the example's candidate beyond its approval", task.ID)
 		}
 	}
-	code, out, _ := call(nil, "run", "--manifest", "../../pilot-1.json", "--dry-run")
+	code, out, _ := call(nil, "run", "--manifest", path, "--dry-run")
 	if code != 0 || !strings.Contains(out, "240 planned runs") || !strings.Contains(out, "manifest: valid") ||
 		!strings.Contains(out, "run 240 ") {
 		t.Fatalf("dry run: exit %d, %.300q", code, out)

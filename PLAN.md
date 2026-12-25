@@ -361,3 +361,6 @@ repository); a fail-closed push guard (#8).
   runs as before and a stop's message says what may still run. An adamap killed between git's start
   and the assignment leaves one suspended git behind. Other systems than Unix and Windows keep
   plain process cancellation, with the same message.
+- 2026-12-24 (#6): `pilot-2.json` is the pilot to run: `pilot-1.json` with the installed Claude Code
+  2.1.358 and adamap 0.1.0 at its release commit; the tasks, the model, the order and the limits
+  are the same. The owner approved a five-run wiring smoke and then the 240 runs on 2026-12-24.

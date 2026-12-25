@@ -12,10 +12,11 @@ on the refreshed toolchain has run. The old records are not pilot results or evi
 adamap improves correctness, usage or latency. There is no `bench/RESULTS.md` and no comparative
 claim.
 
-`pilot-1.json` records the historical toolchain pins and the approved 16 tasks (240 runs; issue
-#67). Before running it, verify the installed identities against those pins. If the toolchain
-has changed, record the new pins in a separate manifest, re-run the bounded wiring smoke and
-confirm the run budget for the new configuration. Never reuse old smoke records as pilot records.
+`pilot-2.json` is the pilot to run: the approved 16 tasks (240 runs) with the toolchain installed on
+2026-12-24. `pilot-1.json` keeps the pins of 2026-10-13 (issue #67) and was never run. Before running
+the pilot, verify the installed identities against its pins. If the toolchain has changed again,
+record the new pins in a separate manifest, re-run the bounded wiring smoke and confirm the run
+budget for the new configuration. Never reuse old smoke records as pilot records.
 
 adamap itself never calls a model. The runner starts the CLIs the manifest names, refuses to start
 when a provider API key is set, and never moves to API access. It runs without hrn.
@@ -76,20 +77,20 @@ on the one synthetic module.
 
 ```bash
 # 1. Check a manifest, a tasks file, or records against their manifest.
-go run ./bench/cmd/adamap-bench validate --manifest bench/manifest.example.json
-go run ./bench/cmd/adamap-bench validate --tasks bench/tasks.example.json
+go run ./bench/cmd/adamap-bench validate --manifest bench/pilot-2.json
+go run ./bench/cmd/adamap-bench validate --tasks bench/pilot-1.tasks.json
 
 # 2. Print every planned cell and the command its first attempt would run. Runs nothing.
-go run ./bench/cmd/adamap-bench run --manifest bench/manifest.example.json --dry-run
+go run ./bench/cmd/adamap-bench run --manifest bench/pilot-2.json --dry-run
 
 # 3. Run the plan, once the owner has approved its exact run count and maximum sessions.
-go run ./bench/cmd/adamap-bench run --manifest bench/manifest.example.json \
-  --records bench/records/pilot-1 --source cristiangirlea/harness=/path/to/harness \
+go run ./bench/cmd/adamap-bench run --manifest bench/pilot-2.json \
+  --records bench/records/pilot-2 --source cristiangirlea/harness=/path/to/harness \
   --i-have-approval-for-N-runs 240
 
 # 4. Reduce the checked records into the report.
-go run ./bench/cmd/adamap-bench reduce --manifest bench/manifest.example.json \
-  --records bench/records/pilot-1 --out bench/RESULTS.md
+go run ./bench/cmd/adamap-bench reduce --manifest bench/pilot-2.json \
+  --records bench/records/pilot-2 --out bench/RESULTS.md
 ```
 
 `validate` exits 1 on any issue. Each issue is marked *structural* (the manifest is wrong) or
@@ -383,18 +384,18 @@ refuses to write it to a file named `RESULTS.md`.
 
 ## The pilot
 
-`pilot-1.json` is the pilot. Its tasks are in `pilot-1.tasks.json`: the 16 candidates of
-`tasks.example.json`, approved by the owner on 2026-10-13. It pins these identities, as installed
-on the owner's Windows PC:
+`pilot-2.json` is the pilot. Its tasks are in `pilot-1.tasks.json`: the 16 candidates of
+`tasks.example.json`, approved by the owner on 2026-10-13. It differs from `pilot-1.json` only in the
+Claude Code and adamap versions. It pins these identities, as installed on the owner's Windows PC:
 
 | Condition | Identities |
 |---|---|
-| all | Claude Code 2.1.284 (auto-update off for the runs), model `claude-sonnet-5-5` |
+| all | Claude Code 2.1.358 (auto-update off for the runs), model `claude-sonnet-5-5` |
 | `none` | the host tools only; the LSP tool is denied |
 | `lsp` | the `gopls-lsp@claude-plugins-official` 1.0.0 plugin, gopls v0.23.0 |
 | `serena` | serena-agent 1.7.0, gopls v0.23.0; `--context claude-code --project-from-cwd` |
 | `codegraph` | @colbymchenry/codegraph 1.6.2 through node v22.16.0 |
-| `adamap` | adamap at `c93f98e1f07f91045691c8055e2c3a1ea1651ca2`, scip-go v0.2.7; mode `queries` |
+| `adamap` | adamap 0.1.0 at `d106f734cea03e643c0987247fe67a6812febf86`, scip-go v0.2.7; mode `queries` |
 
 CodeGraph's probe, index and MCP commands resolve `codegraph` with `exec.LookPath` at run time,
 before entering the workspace. Resolution must run outside the workspace and refuses a resolved
@@ -416,10 +417,12 @@ Before the wiring smoke, the owner:
   enabled for the `lsp` condition only (`enabledPlugins` in each condition's settings). Its probe
   checks gopls alone; the smoke checks the init events below.
 - installs adamap at the pinned commit:
-  `go install github.com/cristiangirlea/adanext-map/cmd/adamap@c93f98e1f07f91045691c8055e2c3a1ea1651ca2`.
-  Otherwise every `adamap` run is recorded as *unsupported*, and resume does not rerun a recorded
-  run.
-- runs a wiring smoke: a copy of `pilot-1.json` with `"scale": "smoke"`, one task, one repeat and
+  `go install github.com/cristiangirlea/adanext-map/cmd/adamap@d106f734cea03e643c0987247fe67a6812febf86`.
+  Without adamap every `adamap` run is recorded as *unsupported*, and resume does not rerun a
+  recorded run. The probe does not compare versions, so check the module version that
+  `go version -m` prints for the installed binary: `v0.1.0`, or, installed before that tag exists,
+  a version ending in `d106f734cea0`.
+- runs a wiring smoke: a copy of `pilot-2.json` with `"scale": "smoke"`, one task, one repeat and
   its own approval. Inspect every condition's `attempt-*.jsonl` `system`/`init` event, not just
   the settings files: `mcp_servers` must list exactly `serena`, `codegraph`, or `adamap` in that
   condition, and no servers in `none` or `lsp`; each listed server must be connected. The
@@ -435,7 +438,7 @@ The real run must start from a terminal outside Claude Code. A Claude Code sessi
 repository root, in PowerShell:
 
 ```powershell
-go run ./bench/cmd/adamap-bench run --manifest bench/pilot-1.json --records bench/records/pilot-1 --source cristiangirlea/harness=<your harness clone> --i-have-approval-for-N-runs 240
+go run ./bench/cmd/adamap-bench run --manifest bench/pilot-2.json --records bench/records/pilot-2 --source cristiangirlea/harness=<your harness clone> --i-have-approval-for-N-runs 240
 ```
 
 `--source` fetches the four harness tasks from the local clone, which holds their revisions. If it
