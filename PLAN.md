@@ -24,7 +24,8 @@ updates this file in that pull request. Tracking issue: #7.
 - [x] Expose the offline selector as a bounded host command (#106)
   Done: PR #107, 2026-12-13.
 
-- [ ] Weight distinctive task references above common map query terms (#118)
+- [x] Weight distinctive task references above common map query terms (#118)
+  Done: PR #119, 2026-12-27.
 
 Later, each as its own issue when its turn comes: scip-typescript; re-indexing on commit (a git
 hook or `adamap watch`); hrn passing the server to every backend (an issue in the harness
