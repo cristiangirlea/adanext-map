@@ -216,42 +216,74 @@ func nameOf(id string) string {
 	return s
 }
 
-// personalise is the jump vector for words: each document gets one for every word its path or the
-// name of a symbol it defines contains, ignoring case. It is nil, for a uniform jump, when no word
-// matches anything; matched counts the documents that matched.
+// personalise splits each word's jump weight across matching documents, with extra weight
+// for exact names and paths, discounted by the number of files containing
+// the word. No matches means a uniform jump.
 func (g *graph) personalise(idx *model.Index, words []string) (personal []float64, matched int) {
 	if len(words) == 0 {
 		return nil, 0
 	}
-	lower := make([]string, len(words))
-	for i, w := range words {
-		lower[i] = strings.ToLower(w)
+	paths := make([]string, len(idx.Documents))
+	for i, d := range idx.Documents {
+		paths[i] = strings.ToLower(d.Path)
 	}
 	names := make([]string, len(g.defs))
 	for i, d := range g.defs {
 		names[i] = strings.ToLower(d.name)
 	}
 	personal = make([]float64, len(idx.Documents))
-	for f, d := range idx.Documents {
-		path := strings.ToLower(d.Path)
-		for _, w := range lower {
-			hit := strings.Contains(path, w)
+	var hits, exact []int
+	matchingWords := 0
+	for _, word := range words {
+		w := strings.ToLower(word)
+		// SCIP paths use forward slashes even on Windows. Do not normalize the
+		// symbol query: backslashes can be part of a qualified name.
+		pathWord := strings.ReplaceAll(w, "\\", "/")
+		hits, exact = hits[:0], exact[:0]
+		for f, path := range paths {
+			hit := strings.Contains(path, pathWord)
+			full := path == pathWord
 			for _, n := range g.byFile[f] {
-				if hit {
+				if full {
 					break
 				}
-				hit = strings.Contains(names[n], w)
+				full = names[n] == w
+				hit = hit || strings.Contains(names[n], w)
 			}
 			if hit {
-				personal[f]++
+				hits = append(hits, f)
+			}
+			if full {
+				exact = append(exact, f)
 			}
 		}
-		if personal[f] > 0 {
-			matched++
+		if len(hits) == 0 {
+			continue
+		}
+		matchingWords++
+		for _, f := range hits {
+			if personal[f] == 0 {
+				matched++
+			}
+			personal[f] += 1 / float64(len(hits))
+		}
+		// An exact group shares an additional bonus, discounted by all
+		// matches, not just exact matches. Common words with one exact name
+		// cannot each claim the same bonus as a distinctive identifier.
+		for _, f := range exact {
+			personal[f] += 2 / float64(len(hits)) / float64(len(exact))
 		}
 	}
 	if matched == 0 {
 		return nil, 0
+	}
+	// With only one matching word, keep the original equal jump to every hit.
+	if matchingWords == 1 {
+		for f, weight := range personal {
+			if weight > 0 {
+				personal[f] = 1
+			}
+		}
 	}
 	return personal, matched
 }

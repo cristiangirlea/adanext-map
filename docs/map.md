@@ -76,8 +76,13 @@ point: `a` + U+200D + `b` reads as `a b`. The `--json` form keeps the original (
    in total or 100 times. A file that references nothing spreads its rank over all files alike.
    Files that many files use, or that important files use, rank high.
 3. **Personalisation.** Without `--for`, the random jump of PageRank lands on every file alike.
-   With it, the words are split at white space and commas and compared without case; a file gets
-   one share of the jump for each word its path, or the name of a symbol it defines, contains.
+   Task words are split at white space and commas and compared without case. If only one word
+   matches, all files containing it in their path or a defined symbol name share the jump equally.
+   Backslashes in task words are treated as forward slashes for path matching only.
+   When several words match, each word splits one share among all matching files. The files
+   matching the whole path or symbol name exactly split an additional bonus of two shares
+   divided by the number of all matching files, not just exact matches. This discounts common
+   words even if one file defines their exact names. Each file counts once per word in each group.
    Those files, and the files they use, move up. The jump is 15% of the rank, so a matched file
    rises but does not always lead. When no file matches, the map is the unpersonalised one.
 4. **Test files.** The rank of a test file is multiplied by 0.25 once PageRank is done, so tests
