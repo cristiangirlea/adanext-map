@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Task-focused maps with multiple matching words divide each word's weight among matching files and reward exact paths or symbol names; Windows-style separators are recognised in path matching (#118).
+
 ## [0.1.0] - 2026-12-25
 
 ### Added
