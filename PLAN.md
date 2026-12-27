@@ -24,6 +24,8 @@ updates this file in that pull request. Tracking issue: #7.
 - [x] Expose the offline selector as a bounded host command (#106)
   Done: PR #107, 2026-12-13.
 
+- [ ] Weight distinctive task references above common map query terms (#118)
+
 Later, each as its own issue when its turn comes: scip-typescript; re-indexing on commit (a git
 hook or `adamap watch`); hrn passing the server to every backend (an issue in the harness
 repository); a fail-closed push guard (#8).
@@ -364,3 +366,9 @@ repository); a fail-closed push guard (#8).
 - 2026-12-24 (#6): `pilot-2.json` is the pilot to run: `pilot-1.json` with the installed Claude Code
   2.1.358 and adamap 0.1.0 at its release commit; the tasks, the model, the order and the limits
   are the same. The owner approved a five-run wiring smoke and then the 240 runs on 2026-12-24.
+- 2026-12-27 (#118): query personalization shares each matched word across all matching
+  files and discounts exact-path/name bonuses by total matching files; Windows path
+  separators normalize for path matching only. Exactly one matching term keeps equal
+  weights. Existing graph propagation and rendering budgets stay unchanged; noisy query
+  text can still omit relevant code under a small budget, so this is not a general
+  retrieval guarantee.
