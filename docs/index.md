@@ -127,13 +127,16 @@ document without a path shows as `""`.
 Indexers on Windows list such a document: the test main Go builds in its cache. When that cache
 is on another drive than the repository no relative path to it exists, and scip-go writes the
 document with an empty path.
-A document path with a NUL or other control character, a `:`, or a Windows device name in any
+A document path with a NUL or other control character, a `:`, one of `<>"|?*`, a segment that ends
+in a dot or a space (Windows drops them, so `a.go.` would name `a.go`), or a Windows device name in any
 segment (`nul`, `con.txt`, `pkg/aux.go`, `COM1`, `lpt¹`, `CONIN$`, `CONOUT$`; any case, trailing dots and spaces ignored)
 is also skipped with the same note. A relative name such as `x:y.go` is skipped as an unsafe name,
 not classified as an absolute drive path. Unknown path validation errors remain fatal.
-These paths are refused at load, on every OS, so a Linux store is safe on Windows.
-This deliberately excludes names containing `:` that are legal on Linux and macOS: on Windows
-they can name an alternate data stream. The same restriction on every OS keeps stores portable;
+These paths are refused at load, on every OS, so a Linux store is safe on Windows. adamap 0.1.0 kept
+names with `<>"|?*` or a trailing dot or space; loading its store then fails and says to rebuild it
+with `adamap index`.
+This deliberately excludes such names, and names containing `:`, that are legal on Linux and macOS:
+on Windows a `:` can name an alternate data stream. The same restriction on every OS keeps stores portable;
 there is no platform-specific exception. Go module file names already forbid `:`, but other
 languages can lose documents this way. These documents are included in the skipped count and
 sample paths printed on stderr, so check that notice when indexing such a repository.
