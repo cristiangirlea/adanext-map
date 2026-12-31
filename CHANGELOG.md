@@ -8,6 +8,14 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - Task-focused maps with multiple matching words divide each word's weight among matching files and reward exact paths or symbol names; Windows-style separators are recognised in path matching (#118).
+- Files whose names Windows cannot hold or silently changes (`<>"|?*`, or a trailing dot or space) are
+  skipped on every system, with the usual note. A store written by 0.1.0 with such a name no longer
+  loads; the error says to rebuild it with `adamap index` (#121).
+
+### Fixed
+
+- On Windows, one document path such as `1:/a.go` no longer stops the whole import; the document is
+  skipped, as on Linux and macOS (#122).
 
 ## [0.1.0] - 2026-12-25
 
