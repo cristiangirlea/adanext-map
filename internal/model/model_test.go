@@ -108,3 +108,30 @@ func TestCheckPathClassifiesKnownUnsafeNames(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckPathRefusesAComponentWindowsRewritesOrCannotHold(t *testing.T) {
+	for _, p := range []string{"a.go ", "a.go.", "a.go. .", "dir /a.go", "dir./a.go", `dir.\a.go`, "...", ".. /x.go", ". /x.go", " ",
+		"what?.go", "a*.go", "a<b.go", "a>b.go", `a"b.go`, "a|b.go", "pkg?/a.go", `pkg\a*.go`, "?", "*"} {
+		if err := CheckPath(p); !errors.Is(err, ErrUnsafeName) {
+			t.Errorf("CheckPath(%q) = %v, want ErrUnsafeName", p, err)
+		}
+	}
+}
+
+func TestCheckPathKeepsPortableSpacesDotsAndPunctuation(t *testing.T) {
+	for _, p := range []string{"my dir/a b.go", " leading.go", ".github/ci.yml", "..hidden", "...x", "a..go", "a. b.go", "a.tar.gz",
+		".", "./a.go", "a/./b.go", "a//b.go", "a/", "[id].ts", "(group)/page.tsx", "$x.go", "a'b.go", "a;b,c=d.go", "a%20b.go",
+		"a\u00a0", "a\uff1f.go"} {
+		if err := CheckPath(p); err != nil {
+			t.Errorf("CheckPath(%q) = %v, want it accepted", p, err)
+		}
+	}
+}
+
+func TestCheckPathStillReportsEscapesBeforeUnsafeNames(t *testing.T) {
+	for _, p := range []string{"/a?.go", `C:\a*.go`, "../a?.go", "a*/../b.go", "a./../b.go", "a /../b.go"} {
+		if err := CheckPath(p); err == nil || errors.Is(err, ErrUnsafeName) {
+			t.Errorf("CheckPath(%q) = %v, want an unclassified refusal", p, err)
+		}
+	}
+}

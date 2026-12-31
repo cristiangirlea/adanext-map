@@ -865,3 +865,30 @@ func TestConvertOnlySkipsKnownPathRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestConvertSkipsAComponentWindowsRewritesOrCannotHold(t *testing.T) {
+	for _, p := range []string{"a.go ", "pkg./a.go", `pkg \a.go`, "what?.go", "a*.go", "a<b>.go", `a"b.go`, "a|b.go"} {
+		t.Run(strconv.Quote(p), func(t *testing.T) {
+			x := sciptest.Index()
+			// Contents that would fail the import or add entries if the document were kept.
+			x.Documents = append(x.Documents, &scippb.Document{RelativePath: p,
+				Symbols:     []*scippb.SymbolInformation{{}, {Symbol: "scip-go gomod m v1 `m`/Skipped()."}},
+				Occurrences: []*scippb.Occurrence{{Symbol: "scip-go gomod m v1 `m`/Skipped().", Range: []int32{1, 0, 4}, SymbolRoles: 1}}})
+			got, skipped, err := Convert(x)
+			if err != nil || skipped.Count != 1 || !slices.Equal(skipped.Paths, []string{strconv.Quote(p)}) {
+				t.Fatalf("Convert: skipped %+v, err %v, want one quoted skip", skipped, err)
+			}
+			diff(t, got, wantFixture())
+		})
+	}
+}
+
+func TestConvertKeepsPortableNames(t *testing.T) {
+	for p, want := range map[string]string{"my dir/a b.go": "my dir/a b.go", ".hidden/x.tar.gz": ".hidden/x.tar.gz",
+		"./pkg/./b.go": "pkg/b.go", "[id].ts": "[id].ts"} {
+		got, skipped, err := Convert(&scippb.Index{Documents: []*scippb.Document{{RelativePath: p}}})
+		if err != nil || skipped.Count != 0 || len(got.Documents) != 1 || got.Documents[0].Path != want {
+			t.Errorf("Convert(%q): got %v, skipped %+v, err %v, want %q kept", p, got, skipped, err, want)
+		}
+	}
+}

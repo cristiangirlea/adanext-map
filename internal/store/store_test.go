@@ -771,3 +771,26 @@ func TestLoadErrorQuotesTheAdamapVersionOfANewerStore(t *testing.T) {
 		t.Fatalf("err = %q, want the version quoted as %s", err, strconv.Quote(hostile))
 	}
 }
+
+// 0.1.0 kept such names, so its store has to say how to get past the refusal.
+func TestLoadSaysHowToRebuildAStoreWithAnUnsafeName(t *testing.T) {
+	bad := &model.Location{Path: "pkg./a.go"}
+	cases := map[string]func(idx *model.Index){
+		"document 0":         func(idx *model.Index) { idx.Documents[0].Path = "what?.go" },
+		"document 0 local 0": func(idx *model.Index) { idx.Documents[0].Locals = []model.Symbol{{ID: "local 0", Definition: bad}} },
+		"symbol 0":           func(idx *model.Index) { idx.Symbols = []model.Symbol{{ID: "s", Definition: bad}} },
+	}
+	for want, change := range cases {
+		repo := t.TempDir()
+		idx := fixture(t)
+		change(idx)
+		if _, err := Write(repo, header(commitA), idx); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := Load(repo, commitA)
+		if !errors.Is(err, model.ErrUnsafeName) || !strings.Contains(err.Error(), want) ||
+			!strings.Contains(err.Error(), "rebuild it with `adamap index`") {
+			t.Errorf("Load err = %v, want an unsafe name in %s and how to rebuild", err, want)
+		}
+	}
+}

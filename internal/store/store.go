@@ -316,7 +316,7 @@ func load(repo, commit string, limit int64, lim model.Limits) (Header, *model.In
 		return Header{}, nil, fmt.Errorf("%s: %w", filepath.Join(dir, storeFile), err)
 	}
 	for i, d := range idx.Documents {
-		if err := model.CheckPath(d.Path); err != nil {
+		if err := checkPath(d.Path); err != nil {
 			return Header{}, nil, fmt.Errorf("%s: document %d: %w", filepath.Join(dir, storeFile), i, err)
 		}
 		for j, s := range d.Locals {
@@ -338,7 +338,16 @@ func checkDefinition(s model.Symbol) error {
 	if s.Definition == nil {
 		return nil
 	}
-	return model.CheckPath(s.Definition.Path)
+	return checkPath(s.Definition.Path)
+}
+
+// checkPath is model.CheckPath, saying how to replace a store whose adamap still kept such a name.
+func checkPath(p string) error {
+	err := model.CheckPath(p)
+	if errors.Is(err, model.ErrUnsafeName) {
+		return fmt.Errorf("%w; rebuild it with `adamap index`", err)
+	}
+	return err
 }
 
 // maxHeaderBytes is the largest header.json Load reads; a real one is a few hundred bytes.

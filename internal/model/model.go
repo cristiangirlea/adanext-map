@@ -124,8 +124,10 @@ var ErrUnsafeName = errors.New("unsafe file name")
 
 // CheckPath refuses a document path that could point outside the project: empty, absolute in any
 // platform's spelling, or with a `..` segment; or that is unsafe in a portable store: a NUL or other
-// control character, a colon (an alternate data stream on Windows), or a Windows device name. It
-// checks the same on every OS: a store written on Linux is read on Windows.
+// control character, a colon (an alternate data stream on Windows), punctuation Windows reserves
+// (`<>"|?*`), a Windows device name, or a segment ending in a dot or a space, which Windows drops
+// (a `.` segment is only "here"). It checks the same on every OS: a store written on Linux is read
+// on Windows.
 func CheckPath(p string) error {
 	switch {
 	case p == "":
@@ -139,6 +141,7 @@ func CheckPath(p string) error {
 			return fmt.Errorf("%w: path %q has a control character or a colon", ErrUnsafeName, p)
 		}
 	}
+	trailing := false
 	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if seg == ".." {
 			return fmt.Errorf("path %q has a .. segment", p)
@@ -146,6 +149,14 @@ func CheckPath(p string) error {
 		if isDeviceName(seg) {
 			return fmt.Errorf("%w: path %q names a Windows device", ErrUnsafeName, p)
 		}
+		trailing = trailing || seg != "." && strings.TrimRight(seg, ". ") != seg
+	}
+	// After the loop, so a path that also leaves the project is refused for that.
+	switch {
+	case strings.ContainsAny(p, `<>"|?*`):
+		return fmt.Errorf("%w: path %q has a character Windows reserves", ErrUnsafeName, p)
+	case trailing:
+		return fmt.Errorf("%w: path %q has a segment ending in a dot or a space", ErrUnsafeName, p)
 	}
 	return nil
 }
