@@ -6,7 +6,6 @@ package model
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unicode"
 )
@@ -132,7 +131,7 @@ func CheckPath(p string) error {
 	switch {
 	case p == "":
 		return fmt.Errorf("no path")
-	case strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) || filepath.IsAbs(p) ||
+	case strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\`) ||
 		(len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\')):
 		return fmt.Errorf("path %q is absolute", p)
 	}

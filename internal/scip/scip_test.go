@@ -892,3 +892,15 @@ func TestConvertKeepsPortableNames(t *testing.T) {
 		}
 	}
 }
+
+func TestConvertSkipsADriveLikePathOnEverySystem(t *testing.T) {
+	for _, p := range []string{"1:/a.go", `1:\a.go`, "?:/a.go"} {
+		x := sciptest.Index()
+		x.Documents = append(x.Documents, &scippb.Document{RelativePath: p})
+		got, skipped, err := Convert(x)
+		if err != nil || skipped.Count != 1 || !slices.Equal(skipped.Paths, []string{strconv.Quote(p)}) {
+			t.Fatalf("Convert(%q): skipped %+v, err %v, want one quoted skip", p, skipped, err)
+		}
+		diff(t, got, wantFixture())
+	}
+}

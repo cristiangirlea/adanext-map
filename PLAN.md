@@ -377,3 +377,6 @@ repository); a fail-closed push guard (#8).
   unsafe names on every OS, so the import skips such documents with the usual note. A store 0.1.0
   wrote with one of them no longer loads, and the error says to rebuild it with `adamap index`;
   the format is unchanged. `adamap pack` shares the check and refuses such a path in a request.
+- 2026-12-31 (#122): `CheckPath` no longer asks `filepath.IsAbs`, whose answer depends on the system
+  and made `1:/a.go` fatal on Windows only. The explicit checks beside it already name every absolute
+  spelling; a drive needs an ASCII letter, and any other colon is an unsafe name everywhere.
