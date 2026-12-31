@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -132,6 +133,19 @@ func TestCheckPathStillReportsEscapesBeforeUnsafeNames(t *testing.T) {
 	for _, p := range []string{"/a?.go", `C:\a*.go`, "../a?.go", "a*/../b.go", "a./../b.go", "a /../b.go"} {
 		if err := CheckPath(p); err == nil || errors.Is(err, ErrUnsafeName) {
 			t.Errorf("CheckPath(%q) = %v, want an unclassified refusal", p, err)
+		}
+	}
+}
+
+func TestCheckPathClassifiesADriveLikePathTheSameEverywhere(t *testing.T) {
+	for _, p := range []string{"1:/a.go", `1:\a.go`, "?:/a.go", "é:/a.go", "ab:/a.go", "C:a.go"} {
+		if err := CheckPath(p); !errors.Is(err, ErrUnsafeName) {
+			t.Errorf("CheckPath(%q) = %v, want ErrUnsafeName", p, err)
+		}
+	}
+	for _, p := range []string{"/x", `\x`, "C:/x", `C:\x`, "z:/x", "//server/share/x", `\\server\share\x`, `\\?\C:\x`, `\\.\pipe\x`, `\??\C:\x`} {
+		if err := CheckPath(p); err == nil || !strings.Contains(err.Error(), "is absolute") {
+			t.Errorf("CheckPath(%q) = %v, want an absolute path refused", p, err)
 		}
 	}
 }
