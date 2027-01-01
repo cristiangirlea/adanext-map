@@ -118,6 +118,22 @@ func TestMain(m *testing.M) {
 			os.Stdout.WriteString(`{"type":"result","subtype":"success","is_error":true,"result":"You've hit your session limit · resets 3:45pm","session_id":"l"}` + "\n")
 		}
 		os.Exit(1)
+	case "agent-login": // a worker whose CLI is refused its login, before or after a turn, or hangs after it
+		os.WriteFile("half.txt", []byte("half done\n"), 0o644)
+		os.Stdout.WriteString(`{"type":"system","subtype":"init","session_id":"n","apiKeySource":"none"}` + "\n")
+		if os.Getenv("BENCH_TEST_LOGIN") == "second" && os.Getenv("ADAMAP_BENCH_ATTEMPT") == "1" {
+			os.Exit(1)
+		}
+		if os.Getenv("BENCH_TEST_LOGIN") == "later" {
+			os.Stdout.WriteString(`{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."}]}}` + "\n")
+		}
+		os.Stdout.WriteString(`{"type":"assistant","error":"authentication_failed","message":{"content":[{"type":"text","text":"Failed to authenticate"}]}}` + "\n")
+		if os.Getenv("BENCH_TEST_LOGIN") == "hang" {
+			os.WriteFile(os.Getenv("BENCH_TEST_WHERE"), []byte("started\n"), 0o644)
+			time.Sleep(20 * time.Second)
+		}
+		os.Stdout.WriteString(`{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: sign in again","session_id":"n"}` + "\n")
+		os.Exit(1)
 	case "agent-stderr-ok": // a worker that succeeds although its CLI named a limit it got past on stderr
 		os.Stderr.WriteString("API Error: 429 rate limited, retrying\n")
 		attempt, _ := strconv.Atoi(os.Getenv("ADAMAP_BENCH_ATTEMPT"))
@@ -853,6 +869,105 @@ func TestThePlansLimitStopsTheExecutionAndResumeRunsItAgain(t *testing.T) {
 		if len(recs) != 8 || len(limited) != 0 {
 			t.Fatalf("%s: after resume %d records, limited %v", shape, len(recs), limited)
 		}
+	}
+}
+
+// A refused login is not a task failure: the execution stops at once with no record, retry or
+// marker, and resume runs the run again without counting a limit restart.
+func TestARefusedLoginStopsTheExecutionAndResumeRunsItAgain(t *testing.T) {
+	src, pre, fix := repo(t)
+	for _, when := range []string{"first", "later", "second"} {
+		o := options(t, smoke(t, pre, fix), src, 8)
+		o.Fake.Env = []string{"BENCH_TEST_HELPER=agent-login", "BENCH_TEST_LOGIN=" + when}
+		err := runner.Execute(context.Background(), o)
+		if !errors.Is(err, runner.ErrLogin) || errors.Is(err, runner.ErrPlanLimit) || !strings.Contains(err.Error(), "Failed to authenticate") ||
+			!strings.Contains(err.Error(), "sign in") || !strings.Contains(err.Error(), "same command again") {
+			t.Fatalf("%s: err %v", when, err)
+		}
+		recs, _ := record.ReadDir(o.RecordsDir)
+		notes, _ := filepath.Glob(filepath.Join(o.RecordsDir, "*.*ed"))
+		if len(recs) != 0 || len(notes) != 0 {
+			t.Fatalf("%s: %d records, notes %v", when, len(recs), notes)
+		}
+		if retried, _ := filepath.Glob(filepath.Join(o.WorkDir, "*", "state", "attempt-2.jsonl")); len(retried) != 0 && when != "second" {
+			t.Fatalf("%s: the refused login was retried: %v", when, retried)
+		}
+		o.Fake.Env = []string{"BENCH_TEST_HELPER=agent"}
+		if err := runner.Execute(context.Background(), o); err != nil {
+			t.Fatalf("%s: resume: %v", when, err)
+		}
+		if recs, _ = record.ReadDir(o.RecordsDir); len(recs) != 8 {
+			t.Fatalf("%s: after resume %d records", when, len(recs))
+		}
+		for _, r := range recs {
+			if r.LimitRestarts != 0 {
+				t.Errorf("%s: %s counts %d limit restarts", when, r.RunID, r.LimitRestarts)
+			}
+		}
+	}
+}
+
+// A refused login between a limit and its restart leaves the limit's note and its count alone.
+func TestARefusedLoginKeepsTheLimitNote(t *testing.T) {
+	src, pre, fix := repo(t)
+	o := options(t, smoke(t, pre, fix), src, 8)
+	o.Fake.Env = []string{"BENCH_TEST_HELPER=agent-limit", "BENCH_TEST_WHERE=" + filepath.Join(t.TempDir(), "where.txt")}
+	if err := runner.Execute(context.Background(), o); !errors.Is(err, runner.ErrPlanLimit) {
+		t.Fatalf("err %v", err)
+	}
+	limited, _ := filepath.Glob(filepath.Join(o.RecordsDir, "*.limited"))
+	if len(limited) != 1 {
+		t.Fatalf("limited %v", limited)
+	}
+	before, _ := os.ReadFile(limited[0])
+	o.Fake.Env = []string{"BENCH_TEST_HELPER=agent-login"}
+	if err := runner.Execute(context.Background(), o); !errors.Is(err, runner.ErrLogin) {
+		t.Fatalf("err %v", err)
+	}
+	if after, err := os.ReadFile(limited[0]); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("the note changed (%v):\n%s\n%s", err, before, after)
+	}
+}
+
+// An attempt that outlives its timeout after a refused login is a timeout, and is recorded.
+func TestATimedOutAttemptIsNotTakenForARefusedLogin(t *testing.T) {
+	src, pre, fix := repo(t)
+	m := smoke(t, pre, fix)
+	m.Tasks, m.Repeats, m.Budget.MaxRuns = m.Tasks[:1], 1, 2
+	m.Execution.TimeoutSeconds, m.Execution.MaxAttempts = 5, 1
+	o := options(t, m, src, 2)
+	o.Fake.Env = []string{"BENCH_TEST_HELPER=agent-login", "BENCH_TEST_LOGIN=hang"}
+	if err := runner.Execute(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := record.ReadDir(o.RecordsDir); len(recs) != 2 || len(recs[0].Attempts) != 1 || !recs[0].Attempts[0].TimedOut {
+		t.Fatalf("%+v", recs)
+	}
+}
+
+// An interruption after a refused login stays one: the run keeps its marker.
+func TestAnInterruptedAttemptIsNotTakenForARefusedLogin(t *testing.T) {
+	src, pre, fix := repo(t)
+	o := options(t, smoke(t, pre, fix), src, 8)
+	where := filepath.Join(t.TempDir(), "where.txt")
+	o.Fake.Env = []string{"BENCH_TEST_HELPER=agent-login", "BENCH_TEST_LOGIN=hang", "BENCH_TEST_WHERE=" + where}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(where); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	if err := runner.Execute(ctx, o); !errors.Is(err, context.Canceled) || errors.Is(err, runner.ErrLogin) {
+		t.Fatalf("err %v", err)
+	}
+	recs, _ := record.ReadDir(o.RecordsDir)
+	if started, _ := filepath.Glob(filepath.Join(o.RecordsDir, "*.started")); len(started) != 1 || len(recs) != 0 {
+		t.Fatalf("started %v, %d records", started, len(recs))
 	}
 }
 

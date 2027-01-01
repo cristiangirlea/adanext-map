@@ -127,7 +127,7 @@ repeat the entire plan with the same N. The approval text states this boundary; 
 same records directory for a plan, and obtain approval again before intentionally repeating it.
 Before a run's first attempt the
 runner writes `<run id>.started` beside the records, and removes it once the record is written. A
-run that stops after that point (a failed check, a refused login, an interruption) may have spent
+run that stops after that point (a failed check, a login other than the subscription, an interruption) may have spent
 a session: its marker stays and says why, resume does not start it again, and the execution ends
 with an error naming it. Look at the marker and the run's state under `--work`, then remove the
 marker to run it again. An interruption (Ctrl-C) writes no record for the run it stopped and
@@ -157,6 +157,13 @@ A limit is read from the CLI's own account only:
   stopped there, and the run takes this same path.
 
 Beyond that whole-answer message, a successful answer is never read for these words.
+
+A refused login (expired, or signed out) is not a task failure either. The execution stops at once,
+with no retry, no record and no marker for that run: sign in with the CLI, then run the same command
+again. It is not counted in `limit_restarts`, and a `.limited` note the run already had stays as it
+is. It is read only from the `error` field of the CLI's last assistant message
+(`authentication_failed`; a sub-agent's do not count) when the session ended in error, never from
+any text; a timed-out attempt is recorded as a timeout.
 
 The runner also reads the plan's meter: Claude Code's `rate_limit_event`, which gives the plan's
 `status`, `isUsingOverage`, and each window's `utilization` (the share used, 0 to 1) and `resetsAt`

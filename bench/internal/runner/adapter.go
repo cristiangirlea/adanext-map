@@ -63,6 +63,9 @@ type Outcome struct {
 	// Limit says the attempt ended at the plan's usage limit, or at a rate-limit or overload error
 	// the CLI stopped retrying: not a task failure, so the run is not recorded.
 	Limit string
+	// Login says the attempt ended because the CLI was refused its login: not a task failure, so the
+	// run is not recorded.
+	Login string
 	// Meter is the last reading of each plan window the CLI's meter gave; nil when it gave none.
 	Meter map[string]record.PlanWindow
 }
@@ -333,6 +336,8 @@ type event struct {
 	// Error is a string on an api_retry event and on an assistant message that failed; read raw so
 	// that another shape does not cost the event.
 	Error json.RawMessage `json:"error"`
+	// ParentToolUseID is set on a sub-agent's messages.
+	ParentToolUseID string `json:"parent_tool_use_id"`
 	// RateLimitInfo is a rate_limit_event's reading of the plan's meter.
 	RateLimitInfo *rateLimitInfo `json:"rate_limit_info"`
 }
@@ -402,6 +407,7 @@ func parseStreamJSON(stdout []byte, b manifest.Backend) Outcome {
 	var result *event
 	// The last limit-shaped error the CLI retried, or an assistant message carried.
 	var limitErr string
+	loginRefused := false
 	sc := bufio.NewScanner(bytes.NewReader(stdout))
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	seen := false
@@ -425,6 +431,10 @@ func parseStreamJSON(stdout []byte, b manifest.Backend) Outcome {
 		} else if e.Type == "assistant" {
 			// A turn came through after the retries: a later failure is the task's, not the limit's.
 			limitErr = ""
+		}
+		if e.Type == "assistant" && e.ParentToolUseID == "" {
+			// A turn that came through afterwards clears it.
+			loginRefused = isLoginError(e.Error)
 		}
 		switch e.Type {
 		case "assistant":
@@ -464,6 +474,9 @@ func parseStreamJSON(stdout []byte, b manifest.Backend) Outcome {
 	if result == nil {
 		o.Err = "no result event in the transcript"
 		o.Limit = limitErr
+		if loginRefused {
+			o.Login = loginErr
+		}
 		return o
 	}
 	o.Answer = result.Result
@@ -475,6 +488,9 @@ func parseStreamJSON(stdout []byte, b manifest.Backend) Outcome {
 		}
 	} else if a := strings.TrimSpace(result.Result); limitAnswer.MatchString(a) {
 		o.Err, o.Limit = "the CLI gave its usage-limit message as the answer", a
+	}
+	if loginRefused && result.IsError {
+		o.Login = firstLine([]byte(result.Result), []byte(loginErr))
 	}
 	if u := result.Usage; u != nil && u.Input != nil && u.CacheCreation != nil && u.CacheRead != nil && u.Output != nil {
 		o.Usage = record.Usage{Source: record.Reported, Semantics: record.SemanticsFor(b.CLI),
@@ -503,6 +519,15 @@ func limitCategory(raw json.RawMessage) string {
 		return s
 	}
 	return ""
+}
+
+// loginErr describes a refused login when the CLI's result has no text of its own.
+const loginErr = "the CLI reported an authentication_failed error"
+
+// isLoginError says whether an assistant message's error field is Claude Code's refused login.
+func isLoginError(raw json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(raw, &s) == nil && s == "authentication_failed"
 }
 
 // limitWords are the phrases of a usage limit, a rate limit or an overload in an error's text:

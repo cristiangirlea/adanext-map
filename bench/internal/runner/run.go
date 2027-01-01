@@ -165,6 +165,14 @@ func Execute(ctx context.Context, o Options) error {
 			return fmt.Errorf("run %s: %w; the execution stopped with no record for it (see %s): run the same command again once the limit resets",
 				run.ID, err, limited)
 		}
+		if errors.Is(err, ErrLogin) {
+			// Nor is this one a task failure; a limit's note, if the run has one, keeps its count.
+			err = fmt.Errorf("run %s: %w; the execution stopped with no record for it: sign in with the CLI, then run the same command again", run.ID, err)
+			if rerr := os.Remove(marker); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				return errors.Join(err, rerr)
+			}
+			return err
+		}
 		if err != nil {
 			// A run that got as far as an attempt keeps its marker, which now says why it stopped.
 			if f, ferr := os.OpenFile(marker, os.O_APPEND|os.O_WRONLY, 0); ferr == nil {
@@ -205,6 +213,10 @@ func Execute(ctx context.Context, o Options) error {
 // CLI stopped retrying: it says nothing about the task, so the run is not recorded and the
 // execution stops.
 var ErrPlanLimit = errors.New("the plan's usage limit (or a rate-limit or overload error)")
+
+// ErrLogin is an attempt whose CLI was refused its login (expired, or signed out): it says nothing
+// about the task, so the run is not recorded and the execution stops.
+var ErrLogin = errors.New("a refused login")
 
 // lastMeter restores the newest timestamped reading so resume cannot use stale usage.
 func lastMeter(dir string) (map[string]record.PlanWindow, error) {
@@ -407,6 +419,9 @@ func (o *Options) one(ctx context.Context, c Cell, env []string, restarts int) (
 				r.PlanMeter = map[string]record.PlanWindow{}
 			}
 			mergeMeter(r.PlanMeter, map[string]record.PlanWindow{name: w})
+		}
+		if out.Login != "" && ctx.Err() == nil && !res.timedOut {
+			return nil, fmt.Errorf("attempt %d met %w: %s", n, ErrLogin, out.Login)
 		}
 		limit := out.Limit
 		if limit == "" && (out.Err != "" || res.exit != 0) {

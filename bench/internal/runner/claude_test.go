@@ -218,6 +218,40 @@ func TestClaudeParseNamesThePlansLimit(t *testing.T) {
 	}
 }
 
+// A refused login is read from the error field of the CLI's last turn, never from text.
+func TestClaudeParseNamesARefusedLogin(t *testing.T) {
+	b := benchtest.Pilot().Backends[0]
+	refused := `{"type":"assistant","error":"authentication_failed","message":{"content":[{"type":"text","text":"Failed to authenticate: this login reached its time limit."}]}}` + "\n"
+	turn := `{"type":"assistant","message":{"content":[{"type":"text","text":"Failed to authenticate"}]}}` + "\n"
+	sub := `{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"text","text":"Looking."}]}}` + "\n"
+	subRefused := `{"type":"assistant","parent_tool_use_id":"t1","error":"authentication_failed","message":{}}` + "\n"
+	cases := []struct {
+		name, transcript, login string
+	}{
+		{"refused", refused + `{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: this login reached its time limit."}`,
+			"Failed to authenticate: this login reached its time limit."},
+		{"refused after a turn", turn + refused + `{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate"}`, "Failed to authenticate"},
+		{"refused, no result", refused, "the CLI reported an authentication_failed error"},
+		{"refused, an empty result", refused + `{"type":"result","subtype":"success","is_error":true,"result":""}`, "the CLI reported an authentication_failed error"},
+		{"got through afterwards", refused + turn + `{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}`, ""},
+		{"an answer about it", turn + `{"type":"result","subtype":"success","is_error":false,"result":"Failed to authenticate is printed on authentication_failed."}`, ""},
+		{"another error naming it", `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"the task's server said: Failed to authenticate"}`, ""},
+		{"refused, then a sub-agent's late message", refused + sub + `{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate"}`, "Failed to authenticate"},
+		{"a sub-agent's refusal", subRefused + `{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}`, ""},
+		{"refused, yet it answered", refused + `{"type":"result","subtype":"success","is_error":false,"result":"done"}`, ""},
+		{"another error field", `{"type":"assistant","error":"invalid_request","message":{}}` + "\n" + `{"type":"result","subtype":"success","is_error":true,"result":"bad"}`, ""},
+	}
+	for _, c := range cases {
+		o := runner.Claude{}.Parse([]byte(c.transcript+"\n"), b)
+		if o.Login != c.login || o.Limit != "" {
+			t.Errorf("%s: login %q, limit %q", c.name, o.Login, o.Limit)
+		}
+		if c.login != "" && o.Err == "" {
+			t.Errorf("%s: a refused login is not a completed attempt", c.name)
+		}
+	}
+}
+
 // The claude invocation watches its stream for the init event: only the subscription login
 // (apiKeySource "none") goes on. Another source, a missing one, or a turn before the init stops it.
 func TestClaudeWatchGoesOnOnlyOnTheSubscriptionLogin(t *testing.T) {
