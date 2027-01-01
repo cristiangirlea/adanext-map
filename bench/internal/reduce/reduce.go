@@ -57,12 +57,15 @@ type Condition struct {
 	MedianTokens         float64
 	Measured, Unmeasured int
 	// Estimated runs are kept apart from reported ones.
-	Estimated                                     int
-	MedianEstimated                               float64
-	TokensPerSuccess                              Ratio
-	SpendPerSuccess                               Ratio // money a provider billed
-	APIEquivalent                                 Ratio // what the tokens would cost at API prices, an estimate
-	Observable                                    int
+	Estimated        int
+	MedianEstimated  float64
+	TokensPerSuccess Ratio
+	SpendPerSuccess  Ratio // money a provider billed
+	APIEquivalent    Ratio // what the tokens would cost at API prices, an estimate
+	Observable       int
+	// OwnToolRuns are the observable runs that called a tool only this condition adds.
+	HasOwnTools                                   bool
+	OwnToolRuns                                   int
 	MedianToolCalls, MedianReads, MedianReadBytes float64
 }
 

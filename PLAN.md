@@ -383,3 +383,6 @@ repository); a fail-closed push guard (#8).
 - 2027-01-01 (#126): the benchmark runner stops at a refused login, as it does at the plan's limit,
   instead of recording each remaining run as failed. It reads Claude Code's `authentication_failed`
   field, never text, and does not count it as a limit restart.
+- 2027-01-02 (#128): the workers, probes, index commands and checks no longer inherit `GIT_*` variables,
+  as the runner's own git calls already did not: injected git settings had changed a check's outcome in
+  the pilot. The report counts the runs that called a condition's own tools, beside an unchanged verdict.

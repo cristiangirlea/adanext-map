@@ -146,7 +146,8 @@ func cellStats(m *manifest.Manifest, t manifest.Task, c manifest.Condition, b ma
 }
 
 func conditionStats(m *manifest.Manifest, c manifest.Condition, b manifest.Backend, cellRuns map[string][]run) Condition {
-	s := Condition{Condition: c.ID, Backend: b.ID, Kind: c.Kind, Planned: len(m.Tasks) * m.Repeats}
+	s := Condition{Condition: c.ID, Backend: b.ID, Kind: c.Kind, Planned: len(m.Tasks) * m.Repeats,
+		HasOwnTools: c.MCP != nil || slices.ContainsFunc(c.Tools, func(t string) bool { return ownTool(m, c, t) })}
 	var walls, tokens, estimates, tools, reads, readBytes []float64
 	var tokenSum, spendSum, apiSum float64
 	spendMissing, apiMissing := 0, 0
@@ -192,9 +193,13 @@ func conditionStats(m *manifest.Manifest, c manifest.Condition, b manifest.Backe
 			}
 			if obs := observed(r.rec); obs.Observable {
 				s.Observable++
-				n := 0
-				for _, v := range obs.ToolCalls {
+				n, own := 0, false
+				for name, v := range obs.ToolCalls {
 					n += v
+					own = own || v > 0 && ownTool(m, c, name)
+				}
+				if own {
+					s.OwnToolRuns++
 				}
 				tools = append(tools, float64(n))
 				if obs.SourceReads != nil {
@@ -214,6 +219,15 @@ func conditionStats(m *manifest.Manifest, c manifest.Condition, b manifest.Backe
 	s.APIEquivalent = ratio(apiSum, s.Successes, apiMissing)
 	s.MedianToolCalls, s.MedianReads, s.MedianReadBytes = Median(tools), Median(reads), Median(readBytes)
 	return s
+}
+
+// ownTool reports whether name is a tool only condition c adds: one of its MCP server's, or a host
+// tool it lists beyond the fixed set.
+func ownTool(m *manifest.Manifest, c manifest.Condition, name string) bool {
+	if c.MCP != nil && strings.HasPrefix(name, "mcp__"+c.MCP.Name+"__") {
+		return true
+	}
+	return slices.Contains(c.Tools, name) && !slices.Contains(m.Execution.Tools, name)
 }
 
 // observed sums what every attempt was seen to do, failed attempts included; a run is observable

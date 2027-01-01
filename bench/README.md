@@ -281,7 +281,9 @@ installed plugins (`claude plugin list --json`, which includes plugins synced to
 refuses to start if it cannot. Each cell's settings file sets every listed plugin to `false` in
 `enabledPlugins`, unless the condition's own `enabledPlugins` turns one on. That settings file also
 sets `outputStyle` to `default`. `--disable-slash-commands` turns off skills and commands, and
-`CLAUDE_CODE_PLUGIN_DIRS` is removed from the worker's environment. The task
+`CLAUDE_CODE_PLUGIN_DIRS` is removed from the worker's environment. So is every inherited `GIT_*`
+variable, for the workers, probes, index commands and checks alike: a terminal can inject git
+settings through them that change a check's outcome. The task
 repository's own `.claude/settings.json` is never loaded. Its `CLAUDE.md` instruction files still
 load from each task revision and can differ across tasks. This is not normalized by the framework:
 inspect those instructions when approving tasks and interpret cross-task results with that limit.
@@ -363,7 +365,9 @@ cost per success, failures included in the numerator (undefined with zero succes
 when any run lacks the amount); paired differences against `none` over complete comparable cells
 only; and preparation overhead. Preparation is reported as first use and as amortized over the runs
 observed to use each build, never over a hypothetical reuse count. Then the tool calls and source
-reads, and the adoption rule's verdict.
+reads, how many runs called a tool that only their condition adds, and the adoption rule's verdict
+with that count for the candidate. The count is descriptive and does not change the verdict; a map
+injected into the prompt is no call.
 
 The adoption rule (issue #6), for adamap against none, per backend:
 

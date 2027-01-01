@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,16 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "bench-helper-") {
 		role = strings.TrimPrefix(os.Args[1], "bench-helper-") // an indexer or a probe, named by its argv
 	}
+	if _, set := os.LookupEnv("GIT_CONFIG_COUNT"); set && os.Getenv("BENCH_TEST_REFUSE_GIT") != "" {
+		fmt.Fprintln(os.Stderr, "an inherited git setting reached "+role)
+		os.Exit(97)
+	}
 	switch role {
+	case "probe-own-git": // a probe that needs the git variable its condition sets
+		if os.Getenv("GIT_TRACE2_ENV_VARS") != "own" {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	case "agent":
 		attempt, _ := strconv.Atoi(os.Getenv("ADAMAP_BENCH_ATTEMPT"))
 		failUntil, _ := strconv.Atoi(os.Getenv("BENCH_TEST_FAIL"))

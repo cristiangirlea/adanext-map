@@ -16,6 +16,23 @@ func TestScrubDropsProviderKeysAndKeepsTheSubscriptionLogin(t *testing.T) {
 	}
 }
 
+// Git settings injected by the caller's shell change what git does in the workers and the checks.
+func TestWorkerEnvDropsInheritedGitSettings(t *testing.T) {
+	got := workerEnv([]string{"PATH=/bin", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository",
+		"git_dir=/elsewhere", "GITHUB_ACTIONS=true", "HOME=/home/x"})
+	want := []string{"PATH=/bin", "GITHUB_ACTIONS=true", "HOME=/home/x"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("workerEnv = %q, want %q", got, want)
+	}
+}
+
+// exec reads a nil environment as "inherit all", so an environment left empty must not be nil.
+func TestWorkerEnvIsNeverNil(t *testing.T) {
+	if got := workerEnv([]string{"GIT_DIR=/elsewhere"}); got == nil || len(got) != 0 {
+		t.Fatalf("workerEnv = %#v, want empty and not nil", got)
+	}
+}
+
 // A gateway URL, a bearer token and the cloud providers' switches and credentials route a CLI to
 // pay-per-token access as surely as an API key does.
 func TestProviderKeysCoverGatewaysAndCloudRoutes(t *testing.T) {
