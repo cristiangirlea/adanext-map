@@ -380,3 +380,6 @@ repository); a fail-closed push guard (#8).
 - 2026-12-31 (#122): `CheckPath` no longer asks `filepath.IsAbs`, whose answer depends on the system
   and made `1:/a.go` fatal on Windows only. The explicit checks beside it already name every absolute
   spelling; a drive needs an ASCII letter, and any other colon is an unsafe name everywhere.
+- 2027-01-01 (#126): the benchmark runner stops at a refused login, as it does at the plan's limit,
+  instead of recording each remaining run as failed. It reads Claude Code's `authentication_failed`
+  field, never text, and does not count it as a limit restart.
