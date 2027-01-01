@@ -63,12 +63,17 @@ func WorkerSetup(ctx context.Context, claude bool, environ []string, list func(c
 	return plugins, env, nil
 }
 
+// workerEnv also drops every GIT_ variable: a git setting the caller's shell injects would change
+// what the workers and the checks see. The result is never nil, which exec would read as "inherit all".
 func workerEnv(environ []string) []string {
-	var env []string
+	env := make([]string, 0, len(environ))
 	for _, kv := range environ {
-		if k, _, _ := strings.Cut(kv, "="); !strings.EqualFold(k, "CLAUDE_CODE_PLUGIN_DIRS") {
-			env = append(env, kv)
+		k, _, _ := strings.Cut(kv, "=")
+		k = strings.ToUpper(k)
+		if k == "CLAUDE_CODE_PLUGIN_DIRS" || strings.HasPrefix(k, "GIT_") {
+			continue
 		}
+		env = append(env, kv)
 	}
 	return env
 }

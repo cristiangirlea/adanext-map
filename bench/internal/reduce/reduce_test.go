@@ -374,6 +374,85 @@ func TestMarkdownSaysUndefinedIncompleteAndSmoke(t *testing.T) {
 	}
 }
 
+// A condition whose tool is never called measures the agent without it, so the report counts the
+// runs that called it: the MCP server's tools, or the host tools the condition adds.
+func TestTheReportCountsTheRunsThatCalledTheConditionsTools(t *testing.T) {
+	m := benchtest.Synthetic()
+	recs := benchtest.Records(m)
+	calls := func(id, tool string) {
+		benchtest.Find(recs, id).Attempts[0].Observed.ToolCalls[tool] = 2
+	}
+	calls("t00.adamap.fake.r1", "mcp__adamap__callers")
+	calls("t01.adamap.fake.r2", "mcp__adamap__find_symbol")
+	calls("t02.adamap.fake.r1", "mcp__adamapper__find")
+	calls("t03.adamap.fake.r1", "ToolSearch")
+	calls("t00.lsp.fake.r1", "LSP")
+	benchtest.Find(recs, "t04.adamap.fake.r1").Attempts[0].Observed = record.Observed{}
+	rep := reduceOK(t, m, recs)
+	for id, want := range map[string]int{"none": 0, "lsp": 1, "serena": 0, "adamap": 2} {
+		if c := cond(t, rep, id); c.OwnToolRuns != want || c.HasOwnTools != (id != "none") {
+			t.Errorf("%s: %d runs used its tools (has tools: %v), want %d", id, c.OwnToolRuns, c.HasOwnTools, want)
+		}
+	}
+	if v := rep.Adoption[0]; v.Outcome != "pass" {
+		t.Errorf("the pre-registered outcome changed: %+v", v)
+	}
+	md := rep.Markdown()
+	for _, want := range []string{"| none | fake | 30 | - |", "| lsp | fake | 30 | 1 of 30 |", "| adamap | fake | 29 | 2 of 29 |",
+		"- use: agents called adamap's tools in 2 of 29 observable runs"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("no %q in:\n%s", want, md)
+		}
+	}
+}
+
+// Attempts of one run count once, an unsupported or partly unobservable run not at all, and a
+// host tool every condition has is nobody's own.
+func TestOwnToolRunsCountRunsNotCalls(t *testing.T) {
+	m := benchtest.Synthetic()
+	for i := range m.Conditions {
+		if m.Conditions[i].ID == "lsp" {
+			m.Conditions[i].Tools = append(m.Conditions[i].Tools, "Read")
+		}
+	}
+	recs := benchtest.Records(m)
+	twice := func(id string) *record.Record {
+		r := benchtest.Find(recs, id)
+		second := r.Attempts[0]
+		second.N = 2
+		second.Observed.ToolCalls = map[string]int{"mcp__adamap__callers": 1}
+		r.Attempts[0].Exit, r.Attempts[0].Error = 1, "exit status 1"
+		r.Attempts[0].Observed.ToolCalls = map[string]int{"mcp__adamap__callers": 1}
+		r.Attempts = append(r.Attempts, second)
+		return r
+	}
+	twice("t00.adamap.fake.r1")
+	twice("t01.adamap.fake.r1").Attempts[1].Observed = record.Observed{}
+	rep := reduceOK(t, m, recs)
+	if c := cond(t, rep, "adamap"); c.OwnToolRuns != 1 || c.Observable != 29 {
+		t.Errorf("adamap: %d of %d", c.OwnToolRuns, c.Observable)
+	}
+	if c := cond(t, rep, "lsp"); c.OwnToolRuns != 0 || !c.HasOwnTools {
+		t.Errorf("lsp: %d runs counted for a tool every condition has", c.OwnToolRuns)
+	}
+}
+
+// A condition that only injects its map has no tools to call, and the report says so.
+func TestTheReportSaysWhenTheCandidateHasNoTools(t *testing.T) {
+	m := benchtest.Synthetic()
+	for i := range m.Conditions {
+		if c := &m.Conditions[i]; c.ID == "adamap" {
+			c.Mode, c.MCP, c.Inject = "map", nil, []string{"adamap", "map"}
+		}
+	}
+	md := reduceOK(t, m, benchtest.Records(m)).Markdown()
+	for _, want := range []string{"| adamap | fake | 30 | - |", "- use: adamap adds no tools to call"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("no %q in:\n%s", want, md)
+		}
+	}
+}
+
 // A run restarted after the plan's limit leaves no other trace than its record's limit_restarts:
 // the reducer totals them per condition and says so in RESULTS.md.
 func TestTheReportTotalsRestartsAfterALimit(t *testing.T) {

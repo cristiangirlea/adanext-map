@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/cristiangirlea/adanext-map/bench/internal/benchtest"
+	"github.com/cristiangirlea/adanext-map/bench/internal/record"
 	"github.com/cristiangirlea/adanext-map/bench/internal/runner"
 )
 
@@ -181,7 +182,8 @@ func TestExecuteGivesTheClaudeCellsTheListedPlugins(t *testing.T) {
 	installClaudeStub(t)
 	dump := t.TempDir()
 	o := options(t, m, src, m.PlannedRuns())
-	o.Environ = append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "CLAUDE_CODE_PLUGIN_DIRS=/mods", "BENCH_TEST_DUMP="+dump)
+	o.Environ = append(cleanEnviron(), "CLAUDE_CONFIG_DIR="+t.TempDir(), "CLAUDE_CODE_PLUGIN_DIRS=/mods", "BENCH_TEST_DUMP="+dump,
+		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.bareRepository", "GIT_CONFIG_VALUE_0=explicit")
 	var listedWith []string
 	o.ListPlugins = func(_ context.Context, env []string) ([]string, error) {
 		listedWith = env
@@ -216,6 +218,36 @@ func TestExecuteGivesTheClaudeCellsTheListedPlugins(t *testing.T) {
 		}
 		if slices.ContainsFunc(cell.Env, func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "CLAUDE_CODE_PLUGIN_DIRS=") }) {
 			t.Fatalf("cell %s: CLAUDE_CODE_PLUGIN_DIRS reached the worker", p)
+		}
+		if slices.ContainsFunc(cell.Env, func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "GIT_CONFIG_") }) {
+			t.Fatalf("cell %s: the caller's git settings reached the worker", p)
+		}
+	}
+}
+
+// The probe, the index command, the worker and the checks all exit 97 when an inherited git setting
+// reaches them; a git variable the condition itself sets still arrives.
+func TestExecuteKeepsInheritedGitSettingsFromEveryCommand(t *testing.T) {
+	src, pre, fix := repo(t)
+	m := smoke(t, pre, fix)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Conditions[1].Probe = []string{self, "bench-helper-probe-own-git"}
+	m.Conditions[1].Env = map[string]string{"GIT_TRACE2_ENV_VARS": "own"}
+	o := options(t, m, src, m.PlannedRuns())
+	o.Environ = append(o.Environ, "BENCH_TEST_REFUSE_GIT=1", "GIT_CONFIG_COUNT=0", "GIT_TRACE2_ENV_VARS=inherited")
+	if err := runner.Execute(context.Background(), o); err != nil {
+		t.Fatalf("%v\n%s", err, o.Log)
+	}
+	recs, err := record.ReadDir(o.RecordsDir)
+	if err != nil || len(recs) != m.PlannedRuns() {
+		t.Fatalf("%d records, %v", len(recs), err)
+	}
+	for _, r := range recs {
+		if r.Unsupported != "" || !record.Success(m, &r) {
+			t.Errorf("%s: unsupported %q, attempts %+v, checks %+v", r.RunID, r.Unsupported, r.Attempts, r.Checks)
 		}
 	}
 }

@@ -168,10 +168,15 @@ func (r *Report) Markdown() string {
 	b.WriteString("\n")
 
 	section("Activity")
-	b.WriteString("Tool calls and source reads where the transcript shows them.\n\n")
-	b.WriteString("| condition | backend | observable runs | median tool calls | median source reads | median bytes read |\n|---|---|---|---|---|---|\n")
+	b.WriteString("Tool calls and source reads where the transcript shows them. A run used its condition's tools when it called one that only the condition adds; " +
+		"an injected map is no call.\n\n")
+	b.WriteString("| condition | backend | observable runs | runs that used its tools | median tool calls | median source reads | median bytes read |\n|---|---|---|---|---|---|---|\n")
 	for _, c := range r.Conditions {
-		fmt.Fprintf(&b, "| %s | %s | %d | %s | %s | %s |\n", c.Condition, c.Backend, c.Observable, num(c.MedianToolCalls), num(c.MedianReads), bytesText(c.MedianReadBytes))
+		used := "-"
+		if c.HasOwnTools {
+			used = fmt.Sprintf("%d of %d", c.OwnToolRuns, c.Observable)
+		}
+		fmt.Fprintf(&b, "| %s | %s | %d | %s | %s | %s | %s |\n", c.Condition, c.Backend, c.Observable, used, num(c.MedianToolCalls), num(c.MedianReads), bytesText(c.MedianReadBytes))
 	}
 	b.WriteString("\n")
 
@@ -190,6 +195,17 @@ func (r *Report) Markdown() string {
 		fmt.Fprintf(&b, "Backend %s: **%s**\n\n", v.Backend, outcome)
 		for _, reason := range v.Reasons {
 			fmt.Fprintf(&b, "- %s\n", reason)
+		}
+		for _, c := range r.Conditions {
+			if c.Condition != a.Candidate || c.Backend != v.Backend {
+				continue
+			}
+			if c.HasOwnTools {
+				fmt.Fprintf(&b, "- use: agents called %s's tools in %d of %d observable runs; this describes the runs and is no part of the rule\n",
+					c.Condition, c.OwnToolRuns, c.Observable)
+			} else {
+				fmt.Fprintf(&b, "- use: %s adds no tools to call\n", c.Condition)
+			}
 		}
 		b.WriteString("\n")
 	}
